@@ -1181,13 +1181,13 @@ namespace PPTImageExporter
                 g.FillPath(sb, sp);
             }
 
-            // Clean matte frosted white card (no wet specular sheen)
+            // Clean matte frosted white card (bright, crisp contrast over airy frosted backdrop)
             using (GraphicsPath path = RoundedRect(rect, radius))
-            using (SolidBrush fill = new SolidBrush(Color.FromArgb(acrylicEnabled ? 208 : 246, 255, 255, 255)))
+            using (SolidBrush fill = new SolidBrush(Color.FromArgb(acrylicEnabled ? 232 : 248, 255, 255, 255)))
             {
                 g.FillPath(fill, path);
 
-                using (Pen borderPen = new Pen(Color.FromArgb(acrylicEnabled ? 58 : 72, 130, 148, 175), 1f))
+                using (Pen borderPen = new Pen(Color.FromArgb(acrylicEnabled ? 48 : 68, 140, 156, 180), 1f))
                 {
                     g.DrawPath(borderPen, path);
                 }
@@ -1488,7 +1488,8 @@ namespace PPTImageExporter
                 if (_scopeMode == ExportScopeMode.CustomRange)
                 {
                     _txtRange.Focus();
-                    _txtRange.SelectAll();
+                    _txtRange.SelectionStart = _txtRange.Text.Length;
+                    _txtRange.SelectionLength = 0;
                 }
             };
         }
@@ -1793,7 +1794,7 @@ namespace PPTImageExporter
                 if (_acrylicEnabled)
                 {
                     g.CompositingMode = CompositingMode.SourceCopy;
-                    g.Clear(Color.FromArgb(34, 240, 246, 255));
+                    g.Clear(Color.FromArgb(148, 250, 252, 255));
                     g.CompositingMode = CompositingMode.SourceOver;
                 }
                 else
@@ -2135,7 +2136,7 @@ namespace PPTImageExporter
                 if (_acrylicEnabled)
                 {
                     g.CompositingMode = CompositingMode.SourceCopy;
-                    g.Clear(Color.FromArgb(34, 240, 246, 255));
+                    g.Clear(Color.FromArgb(148, 250, 252, 255));
                     g.CompositingMode = CompositingMode.SourceOver;
                 }
                 else

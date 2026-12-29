@@ -812,6 +812,7 @@ namespace PPTImageExporter
         private readonly List<int> _selectedSlides;
         private readonly double _slideWpt;
         private readonly double _slideHpt;
+        private readonly float _dpiScale;
 
         private readonly RadioButton _rbAll;
         private readonly RadioButton _rbSelected;
@@ -824,6 +825,11 @@ namespace PPTImageExporter
         public int SelectedMaxEdgePx { get; private set; }
         public bool IsFullPresentation { get; private set; }
 
+        private int S(int px)
+        {
+            return (int)Math.Round(px * _dpiScale);
+        }
+
         public ExportOptionsForm(int totalSlides, List<int> selectedSlides, double slideWpt, double slideHpt, ExportScopeMode initialScope, int defaultMaxEdgePx)
         {
             _totalSlides = totalSlides;
@@ -831,27 +837,61 @@ namespace PPTImageExporter
             _slideWpt = slideWpt;
             _slideHpt = slideHpt;
 
+            AutoScaleMode = AutoScaleMode.None;
+            using (Graphics g = CreateGraphics())
+            {
+                _dpiScale = Math.Max(1.0f, g.DpiX / 96.0f);
+            }
+
             Text = "导出为图片型 PPT";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(430, 290);
             Font = new Font("Microsoft YaHei UI", 9.5f);
             BackColor = Color.White;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Padding = new Padding(S(16));
 
+            TableLayoutPanel rootLayout = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 3,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0)
+            };
+            rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+            // --- Group 1: Export Scope ---
             GroupBox grpScope = new GroupBox
             {
                 Text = "导出范围",
-                Location = new Point(16, 14),
-                Size = new Size(398, 126)
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(S(420), 0),
+                Padding = new Padding(S(12), S(8), S(12), S(10)),
+                Margin = new Padding(0, 0, 0, S(12))
             };
+
+            TableLayoutPanel scopeLayout = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 4,
+                Dock = DockStyle.Fill
+            };
+            scopeLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             _rbAll = new RadioButton
             {
                 Text = string.Format("全部幻灯片（共 {0} 页）", totalSlides),
-                Location = new Point(16, 26),
-                AutoSize = true
+                AutoSize = true,
+                Margin = new Padding(S(2), S(4), S(2), S(6))
             };
 
             string selSummary = FormatPageSummary(_selectedSlides);
@@ -860,43 +900,87 @@ namespace PPTImageExporter
                 Text = _selectedSlides.Count > 0
                     ? string.Format("当前选中页（已选 {0} 页：{1}）", _selectedSlides.Count, selSummary)
                     : "当前选中页（未检测到选中页面）",
-                Location = new Point(16, 56),
                 AutoSize = true,
-                Enabled = _selectedSlides.Count > 0
+                Enabled = _selectedSlides.Count > 0,
+                Margin = new Padding(S(2), S(2), S(2), S(6))
             };
+
+            TableLayoutPanel rangeRow = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, S(2), 0, S(4))
+            };
+            rangeRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            rangeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             _rbRange = new RadioButton
             {
                 Text = "指定页码：",
-                Location = new Point(16, 88),
-                AutoSize = true
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(S(2), S(4), S(6), S(2))
             };
 
             _txtRange = new TextBox
             {
-                Location = new Point(110, 85),
-                Size = new Size(270, 25),
-                Text = _selectedSlides.Count > 0 ? selSummary : "1"
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(S(200), 0),
+                Text = _selectedSlides.Count > 0 ? selSummary : "1",
+                Margin = new Padding(0, S(2), 0, S(2))
             };
             _txtRange.Enter += (s, e) => { _rbRange.Checked = true; };
 
-            grpScope.Controls.Add(_rbAll);
-            grpScope.Controls.Add(_rbSelected);
-            grpScope.Controls.Add(_rbRange);
-            grpScope.Controls.Add(_txtRange);
+            rangeRow.Controls.Add(_rbRange, 0, 0);
+            rangeRow.Controls.Add(_txtRange, 1, 0);
 
+            Label lblHint = new Label
+            {
+                Text = "支持单页、逗号与区间，例如：1, 3, 5-8",
+                AutoSize = true,
+                ForeColor = Color.FromArgb(115, 115, 115),
+                Font = new Font("Microsoft YaHei UI", 8.5f),
+                Margin = new Padding(S(20), S(2), S(2), S(2))
+            };
+
+            scopeLayout.Controls.Add(_rbAll, 0, 0);
+            scopeLayout.Controls.Add(_rbSelected, 0, 1);
+            scopeLayout.Controls.Add(rangeRow, 0, 2);
+            scopeLayout.Controls.Add(lblHint, 0, 3);
+            grpScope.Controls.Add(scopeLayout);
+
+            // --- Group 2: Resolution ---
             GroupBox grpRes = new GroupBox
             {
                 Text = "导出分辨率（无损 PNG）",
-                Location = new Point(16, 150),
-                Size = new Size(398, 82)
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(S(420), 0),
+                Padding = new Padding(S(12), S(10), S(12), S(12)),
+                Margin = new Padding(0, 0, 0, S(14))
             };
+
+            TableLayoutPanel resLayout = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Dock = DockStyle.Fill
+            };
+            resLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            resLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             _cmbResolution = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(16, 28),
-                Size = new Size(210, 26)
+                Width = S(190),
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(S(2), S(2), S(14), S(2))
             };
             int selectedIdx = 0;
             for (int i = 0; i < Connect.ResolutionOptions.Length; i++)
@@ -909,51 +993,56 @@ namespace PPTImageExporter
 
             _lblPixelPreview = new Label
             {
-                Location = new Point(238, 31),
-                Size = new Size(148, 22),
-                ForeColor = Color.FromArgb(80, 80, 80),
-                TextAlign = ContentAlignment.MiddleLeft
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = Color.FromArgb(75, 75, 75),
+                Margin = new Padding(0, S(4), S(2), S(2))
             };
             _cmbResolution.SelectedIndexChanged += (s, e) => UpdatePixelPreview();
             UpdatePixelPreview();
 
-            Label lblHint = new Label
+            resLayout.Controls.Add(_cmbResolution, 0, 0);
+            resLayout.Controls.Add(_lblPixelPreview, 1, 0);
+            grpRes.Controls.Add(resLayout);
+
+            // --- Row 3: Action Buttons ---
+            FlowLayoutPanel btnPanel = new FlowLayoutPanel
             {
-                Text = "页码支持逗号与区间，例如：1, 3, 5-8",
-                Location = new Point(16, 58),
+                FlowDirection = FlowDirection.RightToLeft,
                 AutoSize = true,
-                ForeColor = Color.FromArgb(120, 120, 120),
-                Font = new Font("Microsoft YaHei UI", 8.5f)
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                WrapContents = false,
+                Margin = new Padding(0)
             };
-
-            grpRes.Controls.Add(_cmbResolution);
-            grpRes.Controls.Add(_lblPixelPreview);
-            grpRes.Controls.Add(lblHint);
-
-            Button btnOk = new Button
-            {
-                Text = "开始导出",
-                Location = new Point(230, 246),
-                Size = new Size(92, 32),
-                BackColor = Color.FromArgb(0, 120, 212),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
-            };
-            btnOk.FlatAppearance.BorderSize = 0;
-            btnOk.Click += OnConfirmClick;
 
             Button btnCancel = new Button
             {
                 Text = "取消",
-                Location = new Point(332, 246),
-                Size = new Size(82, 32),
-                DialogResult = DialogResult.Cancel
+                Size = new Size(S(88), S(34)),
+                DialogResult = DialogResult.Cancel,
+                Margin = new Padding(S(10), 0, 0, 0)
             };
 
-            Controls.Add(grpScope);
-            Controls.Add(grpRes);
-            Controls.Add(btnOk);
-            Controls.Add(btnCancel);
+            Button btnOk = new Button
+            {
+                Text = "开始导出",
+                Size = new Size(S(104), S(34)),
+                BackColor = Color.FromArgb(0, 120, 212),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0)
+            };
+            btnOk.FlatAppearance.BorderSize = 0;
+            btnOk.Click += OnConfirmClick;
+
+            btnPanel.Controls.Add(btnCancel);
+            btnPanel.Controls.Add(btnOk);
+
+            rootLayout.Controls.Add(grpScope, 0, 0);
+            rootLayout.Controls.Add(grpRes, 0, 1);
+            rootLayout.Controls.Add(btnPanel, 0, 2);
+            Controls.Add(rootLayout);
 
             AcceptButton = btnOk;
             CancelButton = btnCancel;
@@ -1048,52 +1137,79 @@ namespace PPTImageExporter
 
     internal class ProgressForm : Form
     {
+        private readonly float _dpiScale;
         private readonly Label _lblTitle;
         private readonly Label _lblStatus;
         private readonly ProgressBar _bar;
 
+        private int S(int px)
+        {
+            return (int)Math.Round(px * _dpiScale);
+        }
+
         public ProgressForm(int totalSlides, int w, int h)
         {
+            AutoScaleMode = AutoScaleMode.None;
+            using (Graphics g = CreateGraphics())
+            {
+                _dpiScale = Math.Max(1.0f, g.DpiX / 96.0f);
+            }
+
             Text = "正在导出图片型 PPT";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             ControlBox = false;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(440, 124);
             Font = new Font("Microsoft YaHei UI", 9.5f);
             BackColor = Color.White;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Padding = new Padding(S(20), S(16), S(20), S(16));
+
+            TableLayoutPanel layout = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 3,
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(S(420), 0)
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             _lblTitle = new Label
             {
                 Text = string.Format("正在无损导出（{0} × {1}），请稍候...", w, h),
-                Location = new Point(20, 16),
-                Size = new Size(400, 24),
+                AutoSize = true,
                 Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 30, 30)
+                ForeColor = Color.FromArgb(30, 30, 30),
+                Margin = new Padding(0, 0, 0, S(10))
             };
 
             _bar = new ProgressBar
             {
-                Location = new Point(20, 50),
-                Size = new Size(400, 24),
+                Dock = DockStyle.Fill,
+                Height = S(22),
                 Minimum = 0,
                 Maximum = Math.Max(1, totalSlides),
                 Value = 0,
-                Style = ProgressBarStyle.Continuous
+                Style = ProgressBarStyle.Continuous,
+                Margin = new Padding(0, 0, 0, S(10))
             };
 
             _lblStatus = new Label
             {
                 Text = "正在初始化...",
-                Location = new Point(20, 84),
-                Size = new Size(400, 24),
-                ForeColor = Color.FromArgb(90, 90, 90)
+                AutoSize = true,
+                ForeColor = Color.FromArgb(90, 90, 90),
+                Margin = new Padding(0)
             };
 
-            Controls.Add(_lblTitle);
-            Controls.Add(_bar);
-            Controls.Add(_lblStatus);
+            layout.Controls.Add(_lblTitle, 0, 0);
+            layout.Controls.Add(_bar, 0, 1);
+            layout.Controls.Add(_lblStatus, 0, 2);
+            Controls.Add(layout);
         }
 
         public void UpdateStatus(int current, string text)

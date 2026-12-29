@@ -1005,6 +1005,69 @@ namespace PPTImageExporter
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern bool DestroyIcon(IntPtr handle);
+
+        public static Icon CreateAppIcon()
+        {
+            const int size = 64;
+            using (Bitmap bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                // Clean rounded square base
+                RectangleF bg = new RectangleF(4f, 4f, size - 8f, size - 8f);
+                using (GraphicsPath bgPath = RoundedRect(bg, 14f))
+                using (LinearGradientBrush bgBr = new LinearGradientBrush(bg, Color.FromArgb(14, 126, 224), Color.FromArgb(0, 96, 190), LinearGradientMode.ForwardDiagonal))
+                {
+                    g.FillPath(bgBr, bgPath);
+                }
+
+                // Minimalist inner picture frame
+                RectangleF frame = new RectangleF(14f, 16f, 36f, 32f);
+                using (GraphicsPath fPath = RoundedRect(frame, 5f))
+                using (Pen fPen = new Pen(Color.White, 3.2f))
+                {
+                    g.DrawPath(fPen, fPath);
+                }
+
+                // Minimalist sun dot
+                using (SolidBrush sunBr = new SolidBrush(Color.White))
+                {
+                    g.FillEllipse(sunBr, 21f, 22f, 6.5f, 6.5f);
+                }
+
+                // Minimalist mountain silhouette
+                PointF[] hills = new[]
+                {
+                    new PointF(17f, 45f),
+                    new PointF(28f, 33f),
+                    new PointF(35f, 40f),
+                    new PointF(41f, 31f),
+                    new PointF(47f, 45f)
+                };
+                using (SolidBrush hillBr = new SolidBrush(Color.FromArgb(235, 255, 255, 255)))
+                {
+                    g.FillPolygon(hillBr, hills);
+                }
+
+                IntPtr hIcon = bmp.GetHicon();
+                try
+                {
+                    using (Icon temp = Icon.FromHandle(hIcon))
+                    {
+                        return (Icon)temp.Clone();
+                    }
+                }
+                finally
+                {
+                    DestroyIcon(hIcon);
+                }
+            }
+        }
+
         public static void BeginDragWindow(IntPtr hwnd)
         {
             ReleaseCapture();
@@ -1110,36 +1173,23 @@ namespace PPTImageExporter
 
         public static void DrawGlassCard(Graphics g, RectangleF rect, float radius, bool acrylicEnabled, float scale)
         {
-            // Soft ambient shadow
-            RectangleF shadowRect = new RectangleF(rect.X, rect.Y + 2f * scale, rect.Width, rect.Height);
+            // Subtle ambient shadow
+            RectangleF shadowRect = new RectangleF(rect.X, rect.Y + 1.5f * scale, rect.Width, rect.Height);
             using (GraphicsPath sp = RoundedRect(shadowRect, radius))
-            using (SolidBrush sb = new SolidBrush(Color.FromArgb(acrylicEnabled ? 22 : 16, 15, 28, 52)))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(acrylicEnabled ? 18 : 14, 18, 30, 50)))
             {
                 g.FillPath(sb, sp);
             }
 
-            // Frosted translucent white fill with subtle top-to-bottom liquid sheen
+            // Clean matte frosted white card (no wet specular sheen)
             using (GraphicsPath path = RoundedRect(rect, radius))
-            using (LinearGradientBrush fill = new LinearGradientBrush(
-                rect,
-                Color.FromArgb(acrylicEnabled ? 204 : 244, 255, 255, 255),
-                Color.FromArgb(acrylicEnabled ? 174 : 234, 246, 250, 255),
-                LinearGradientMode.Vertical))
+            using (SolidBrush fill = new SolidBrush(Color.FromArgb(acrylicEnabled ? 208 : 246, 255, 255, 255)))
             {
                 g.FillPath(fill, path);
 
-                // Top specular glass highlight rim
-                using (Pen borderPen = new Pen(Color.FromArgb(acrylicEnabled ? 235 : 210, 255, 255, 255), Math.Max(1.2f, 1.0f * scale)))
+                using (Pen borderPen = new Pen(Color.FromArgb(acrylicEnabled ? 58 : 72, 130, 148, 175), 1f))
                 {
                     g.DrawPath(borderPen, path);
-                }
-
-                // Subtle outer contour
-                RectangleF outer = new RectangleF(rect.X - 0.5f, rect.Y - 0.5f, rect.Width + 1f, rect.Height + 1f);
-                using (GraphicsPath op = RoundedRect(outer, radius + 0.5f))
-                using (Pen outerPen = new Pen(Color.FromArgb(acrylicEnabled ? 42 : 55, 110, 130, 165), 1f))
-                {
-                    g.DrawPath(outerPen, op);
                 }
             }
         }
@@ -1158,100 +1208,94 @@ namespace PPTImageExporter
             bool acrylicEnabled)
         {
             int count = labels.Length;
-            float trackRadius = trackRect.Height / 2f;
+            float trackRadius = 7f * scale;
+            float thumbRadius = 7f * scale;
 
-            // 1. Recessed frosted glass track
+            // 1. Slimmer recessed frosted track bar (shorter vertically than the thumb!)
             using (GraphicsPath tp = RoundedRect(trackRect, trackRadius))
-            using (LinearGradientBrush trackFill = new LinearGradientBrush(
-                trackRect,
-                Color.FromArgb(acrylicEnabled ? 110 : 140, 206, 217, 232),
-                Color.FromArgb(acrylicEnabled ? 85 : 115, 224, 232, 244),
-                LinearGradientMode.Vertical))
+            using (SolidBrush trackFill = new SolidBrush(Color.FromArgb(acrylicEnabled ? 128 : 155, 214, 222, 234)))
             {
                 g.FillPath(trackFill, tp);
-                using (Pen innerBorder = new Pen(Color.FromArgb(70, 120, 140, 170), 1f))
+                using (Pen innerBorder = new Pen(Color.FromArgb(72, 130, 146, 172), 1f))
                     g.DrawPath(innerBorder, tp);
             }
 
-            // 2. Liquid Glass sliding thumb
-            float pad = 3.5f * scale;
-            float innerW = trackRect.Width - pad * 2f;
-            float segW = innerW / count;
-            float thumbX = trackRect.X + pad + animPos * segW;
-            float thumbH = trackRect.Height - pad * 2f;
-            float expand = isDragging ? 1.5f * scale : 0f;
-            RectangleF thumbRect = new RectangleF(
-                thumbX - expand * 0.5f,
-                trackRect.Y + pad - expand * 0.35f,
-                segW + expand,
-                thumbH + expand * 0.7f);
-            float thumbRadius = thumbRect.Height / 2f;
+            float segW = trackRect.Width / count;
 
-            // Subtle hover highlight on non-selected segment
+            // Subtle vertical slot dividers along the track
+            using (Pen divPen = new Pen(Color.FromArgb(65, 130, 148, 172), 1f))
+            {
+                for (int i = 1; i < count; i++)
+                {
+                    float dx = trackRect.X + i * segW;
+                    g.DrawLine(divPen, dx, trackRect.Y + 7f * scale, dx, trackRect.Bottom - 7f * scale);
+                }
+            }
+
+            // Subtle hover highlight inside track for non-selected segments
             if (hoveredIndex >= 0 && hoveredIndex < count && hoveredIndex != selectedIndex && !isDragging)
             {
                 RectangleF hovRect = new RectangleF(
-                    trackRect.X + pad + hoveredIndex * segW,
-                    trackRect.Y + pad,
-                    segW,
-                    thumbH);
-                using (GraphicsPath hp = RoundedRect(hovRect, thumbRadius))
-                using (SolidBrush hb = new SolidBrush(Color.FromArgb(65, 255, 255, 255)))
+                    trackRect.X + hoveredIndex * segW + 2f * scale,
+                    trackRect.Y + 2f * scale,
+                    segW - 4f * scale,
+                    trackRect.Height - 4f * scale);
+                using (GraphicsPath hp = RoundedRect(hovRect, 5f * scale))
+                using (SolidBrush hb = new SolidBrush(Color.FromArgb(80, 255, 255, 255)))
                 {
                     g.FillPath(hb, hp);
                 }
             }
 
-            // Thumb drop shadow
-            RectangleF thumbShadow = new RectangleF(thumbRect.X, thumbRect.Y + 2f * scale, thumbRect.Width, thumbRect.Height);
+            // 2. Raised sliding thumb block (visibly TALLER than the track so users immediately know it slides!)
+            float overhangY = 4.5f * scale;
+            float thumbX = trackRect.X + animPos * segW;
+            RectangleF thumbRect = new RectangleF(
+                thumbX,
+                trackRect.Y - overhangY,
+                segW,
+                trackRect.Height + overhangY * 2f);
+
+            // Crisp elevation shadow under raised thumb
+            RectangleF thumbShadow = new RectangleF(thumbRect.X, thumbRect.Y + 2.2f * scale, thumbRect.Width, thumbRect.Height);
             using (GraphicsPath tsp = RoundedRect(thumbShadow, thumbRadius))
-            using (SolidBrush tsb = new SolidBrush(Color.FromArgb(isDragging ? 52 : 34, 0, 56, 128)))
+            using (SolidBrush tsb = new SolidBrush(Color.FromArgb(isDragging ? 58 : 38, 15, 36, 72)))
             {
                 g.FillPath(tsb, tsp);
             }
 
-            // Liquid Glass luminous thumb fill (crystal frosted glass pill with specular top glow)
+            // Clean matte frosted elevated thumb block (restrained rounded corners, no liquid sheen)
             using (GraphicsPath thp = RoundedRect(thumbRect, thumbRadius))
+            using (SolidBrush thFill = new SolidBrush(isDragging ? Color.FromArgb(255, 246, 250, 255) : Color.White))
+            using (Pen rimPen = new Pen(Color.FromArgb(isDragging ? 245 : 210, 0, 114, 214), Math.Max(1.4f, 1.2f * scale)))
             {
-                using (LinearGradientBrush thFill = new LinearGradientBrush(
-                    thumbRect,
-                    Color.FromArgb(isDragging ? 250 : 244, 255, 255, 255),
-                    Color.FromArgb(isDragging ? 232 : 222, 232, 244, 255),
-                    LinearGradientMode.Vertical))
-                {
-                    g.FillPath(thFill, thp);
-                }
-
-                // Upper liquid-glass specular sheen band
-                RectangleF sheenRect = new RectangleF(
-                    thumbRect.X + 2f * scale,
-                    thumbRect.Y + 1.2f * scale,
-                    thumbRect.Width - 4f * scale,
-                    thumbRect.Height * 0.48f);
-                using (GraphicsPath shp = RoundedRect(sheenRect, sheenRect.Height / 2f))
-                using (LinearGradientBrush sheenBr = new LinearGradientBrush(
-                    sheenRect,
-                    Color.FromArgb(200, 255, 255, 255),
-                    Color.FromArgb(0, 255, 255, 255),
-                    LinearGradientMode.Vertical))
-                {
-                    g.FillPath(sheenBr, shp);
-                }
-
-                // Crisp rim border (bright white + subtle azure accent glow)
-                using (Pen rimPen = new Pen(Color.FromArgb(isDragging ? 220 : 185, 0, 120, 212), Math.Max(1.2f, 1.0f * scale)))
-                {
-                    g.DrawPath(rimPen, thp);
-                }
+                g.FillPath(thFill, thp);
+                g.DrawPath(rimPen, thp);
             }
 
-            // 3. Segment labels (centered cleanly with GDI+ AntiAliasGridFit for alpha safety)
+            // Subtle bottom accent indicator bar inside thumb for unmistakable slider feel
+            float barW = Math.Min(segW * 0.34f, 20f * scale);
+            float barH = 2.4f * scale;
+            RectangleF gripBar = new RectangleF(
+                thumbRect.X + (thumbRect.Width - barW) / 2f,
+                thumbRect.Bottom - barH - 2.6f * scale,
+                barW,
+                barH);
+            using (GraphicsPath gp = RoundedRect(gripBar, barH / 2f))
+            using (SolidBrush gb = new SolidBrush(Color.FromArgb(isDragging ? 230 : 175, 0, 114, 214)))
+            {
+                g.FillPath(gb, gp);
+            }
+
+            // 3. Segment labels (centered cleanly)
             using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 for (int i = 0; i < count; i++)
                 {
-                    RectangleF cell = new RectangleF(trackRect.X + pad + i * segW, trackRect.Y, segW, trackRect.Height);
                     bool isActive = (i == selectedIndex);
+                    RectangleF cell = isActive
+                        ? new RectangleF(thumbRect.X, thumbRect.Y, thumbRect.Width, thumbRect.Height - 2.5f * scale)
+                        : new RectangleF(trackRect.X + i * segW, trackRect.Y, segW, trackRect.Height);
                     Color textColor = isActive ? AccentDark : Color.FromArgb(62, 72, 88);
                     using (SolidBrush tb = new SolidBrush(textColor))
                     {
@@ -1263,12 +1307,12 @@ namespace PPTImageExporter
 
         public static void DrawGlassButton(Graphics g, RectangleF rect, string text, Font font, bool isPrimary, bool isHovered, float scale)
         {
-            float r = rect.Height / 2f;
+            float r = 7f * scale;
 
-            // Shadow
-            RectangleF sh = new RectangleF(rect.X, rect.Y + 2f * scale, rect.Width, rect.Height);
+            // Subtle shadow
+            RectangleF sh = new RectangleF(rect.X, rect.Y + 1.5f * scale, rect.Width, rect.Height);
             using (GraphicsPath sp = RoundedRect(sh, r))
-            using (SolidBrush sb = new SolidBrush(Color.FromArgb(isPrimary ? 55 : 22, isPrimary ? 0 : 20, isPrimary ? 78 : 35, isPrimary ? 160 : 60)))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(isPrimary ? 38 : 18, isPrimary ? 0 : 20, isPrimary ? 70 : 35, isPrimary ? 150 : 60)))
             {
                 g.FillPath(sb, sp);
             }
@@ -1277,28 +1321,16 @@ namespace PPTImageExporter
             {
                 if (isPrimary)
                 {
-                    Color cTop = isHovered ? Color.FromArgb(245, 22, 134, 232) : Color.FromArgb(238, 12, 122, 220);
-                    Color cBot = isHovered ? Color.FromArgb(250, 0, 96, 192) : Color.FromArgb(245, 0, 90, 178);
-                    using (LinearGradientBrush br = new LinearGradientBrush(rect, cTop, cBot, LinearGradientMode.Vertical))
+                    Color fill = isHovered ? Color.FromArgb(245, 0, 98, 190) : Color.FromArgb(242, 0, 114, 214);
+                    using (SolidBrush br = new SolidBrush(fill))
                         g.FillPath(br, path);
-
-                    // Top glass reflection highlight
-                    RectangleF gloss = new RectangleF(rect.X + 2f * scale, rect.Y + 1.2f * scale, rect.Width - 4f * scale, rect.Height * 0.45f);
-                    using (GraphicsPath gp = RoundedRect(gloss, gloss.Height / 2f))
-                    using (LinearGradientBrush gbr = new LinearGradientBrush(gloss, Color.FromArgb(105, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
-                        g.FillPath(gbr, gp);
-
-                    using (Pen p = new Pen(Color.FromArgb(130, 190, 228, 255), 1f))
-                        g.DrawPath(p, path);
                 }
                 else
                 {
-                    Color cTop = isHovered ? Color.FromArgb(238, 255, 255, 255) : Color.FromArgb(212, 255, 255, 255);
-                    Color cBot = isHovered ? Color.FromArgb(222, 238, 244, 252) : Color.FromArgb(190, 240, 245, 252);
-                    using (LinearGradientBrush br = new LinearGradientBrush(rect, cTop, cBot, LinearGradientMode.Vertical))
+                    Color fill = isHovered ? Color.FromArgb(240, 244, 247, 252) : Color.FromArgb(222, 255, 255, 255);
+                    using (SolidBrush br = new SolidBrush(fill))
                         g.FillPath(br, path);
-
-                    using (Pen p = new Pen(Color.FromArgb(isHovered ? 130 : 85, 110, 130, 160), 1f))
+                    using (Pen p = new Pen(Color.FromArgb(isHovered ? 135 : 95, 130, 145, 168), 1f))
                         g.DrawPath(p, path);
                 }
             }
@@ -1356,6 +1388,7 @@ namespace PPTImageExporter
 
         private readonly TextBox _txtRange;
         private readonly Timer _animTimer;
+        private readonly Icon _appIcon;
 
         // Fonts
         private readonly Font _fTitle;
@@ -1414,6 +1447,8 @@ namespace PPTImageExporter
             _fBtn      = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
 
             Text = "图片型 PPT";
+            _appIcon = GlassStyle.CreateAppIcon();
+            Icon = _appIcon;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(S(760), S(388));
@@ -1501,19 +1536,19 @@ namespace PPTImageExporter
             }
             _rcRangeBox = new RectangleF(lx, _rcScopes[2].Bottom + Sf(8), lw, Sf(33));
 
-            // Right top card track
+            // Right top card track (slimmer track so raised thumb clearly protrudes top & bottom!)
             _rcResTrack = new RectangleF(
                 _rcRightTopCard.X + Sf(14),
-                _rcRightTopCard.Y + Sf(44),
+                _rcRightTopCard.Y + Sf(49),
                 _rcRightTopCard.Width - Sf(28),
-                Sf(42));
+                Sf(31));
 
             // Right bottom card track
             _rcFmtTrack = new RectangleF(
                 _rcRightBotCard.X + Sf(14),
-                _rcRightBotCard.Y + Sf(40),
+                _rcRightBotCard.Y + Sf(44),
                 _rcRightBotCard.Width - Sf(28),
-                Sf(42));
+                Sf(31));
 
             // Footer buttons
             float btnH = Sf(36);
@@ -1559,19 +1594,23 @@ namespace PPTImageExporter
             if (!_animTimer.Enabled) _animTimer.Start();
         }
 
+        private RectangleF ExpandedHitRect(RectangleF track)
+        {
+            float m = Sf(5.5f);
+            return new RectangleF(track.X, track.Y - m, track.Width, track.Height + m * 2f);
+        }
+
         private float TrackPosFromX(RectangleF track, int count, float mouseX)
         {
-            float pad = Sf(3.5f);
-            float segW = (track.Width - pad * 2f) / count;
-            float rel = (mouseX - (track.X + pad) - segW / 2f) / segW;
+            float segW = track.Width / count;
+            float rel = (mouseX - track.X - segW / 2f) / segW;
             return Math.Max(0f, Math.Min(count - 1f, rel));
         }
 
         private int SegmentIndexFromX(RectangleF track, int count, float mouseX)
         {
-            float pad = Sf(3.5f);
-            float segW = (track.Width - pad * 2f) / count;
-            int idx = (int)Math.Floor((mouseX - (track.X + pad)) / segW);
+            float segW = track.Width / count;
+            int idx = (int)Math.Floor((mouseX - track.X) / segW);
             return Math.Max(0, Math.Min(count - 1, idx));
         }
 
@@ -1629,7 +1668,7 @@ namespace PPTImageExporter
             }
 
             // Resolution segmented slider (click or drag!)
-            if (_rcResTrack.Contains(pt))
+            if (ExpandedHitRect(_rcResTrack).Contains(pt))
             {
                 _draggingRes = true;
                 Capture = true;
@@ -1640,7 +1679,7 @@ namespace PPTImageExporter
             }
 
             // Format segmented slider (click or drag!)
-            if (_rcFmtTrack.Contains(pt))
+            if (ExpandedHitRect(_rcFmtTrack).Contains(pt))
             {
                 _draggingFmt = true;
                 Capture = true;
@@ -1685,8 +1724,8 @@ namespace PPTImageExporter
             for (int i = 0; i < 3; i++)
                 if (_rcScopes[i].Contains(pt) && !(i == 1 && _selectedSlides.Count == 0)) hScope = i;
 
-            int hRes = _rcResTrack.Contains(pt) ? SegmentIndexFromX(_rcResTrack, _resLabels.Length, pt.X) : -1;
-            int hFmt = _rcFmtTrack.Contains(pt) ? SegmentIndexFromX(_rcFmtTrack, _fmtLabels.Length, pt.X) : -1;
+            int hRes = ExpandedHitRect(_rcResTrack).Contains(pt) ? SegmentIndexFromX(_rcResTrack, _resLabels.Length, pt.X) : -1;
+            int hFmt = ExpandedHitRect(_rcFmtTrack).Contains(pt) ? SegmentIndexFromX(_rcFmtTrack, _fmtLabels.Length, pt.X) : -1;
 
             bool interactive = hClose || hOk || hCancel || hScope >= 0 || hRes >= 0 || hFmt >= 0;
             Cursor = interactive ? Cursors.Hand : Cursors.Default;
@@ -1778,16 +1817,11 @@ namespace PPTImageExporter
                 using (SolidBrush brSub = new SolidBrush(GlassStyle.TextSecondary))
                     g.DrawString(subText, _fSub, brSub, pad + Sf(3), pad + Sf(25));
 
-                // Close button (frosted circle)
-                if (_hoverClose)
+                // Close button (clean subtle rounded square)
+                using (GraphicsPath cp = GlassStyle.RoundedRect(_rcClose, Sf(6)))
+                using (SolidBrush cb = new SolidBrush(_hoverClose ? Color.FromArgb(220, 224, 58, 58) : Color.FromArgb(_acrylicEnabled ? 120 : 170, 255, 255, 255)))
                 {
-                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(215, 232, 65, 65)))
-                        g.FillEllipse(hb, _rcClose);
-                }
-                else
-                {
-                    using (SolidBrush nb = new SolidBrush(Color.FromArgb(_acrylicEnabled ? 120 : 170, 255, 255, 255)))
-                        g.FillEllipse(nb, _rcClose);
+                    g.FillPath(cb, cp);
                 }
                 float cx = _rcClose.X + _rcClose.Width / 2f;
                 float cy = _rcClose.Y + _rcClose.Height / 2f;
@@ -1800,8 +1834,8 @@ namespace PPTImageExporter
                     g.DrawLine(xp, cx + xr, cy - xr, cx - xr, cy + xr);
                 }
 
-                // 3. Draw 3 Liquid Glass Cards (2-column layout)
-                float cardR = Sf(13);
+                // 3. Draw 3 Frosted Glass Cards (2-column layout)
+                float cardR = Sf(10);
                 GlassStyle.DrawGlassCard(g, _rcLeftCard, cardR, _acrylicEnabled, _dpiScale);
                 GlassStyle.DrawGlassCard(g, _rcRightTopCard, cardR, _acrylicEnabled, _dpiScale);
                 GlassStyle.DrawGlassCard(g, _rcRightBotCard, cardR, _acrylicEnabled, _dpiScale);
@@ -1829,7 +1863,7 @@ namespace PPTImageExporter
                 }
 
                 // Rounded input host behind _txtRange
-                float inR = Sf(8);
+                float inR = Sf(6);
                 using (GraphicsPath rp = GlassStyle.RoundedRect(_rcRangeBox, inR))
                 using (SolidBrush rb = new SolidBrush(Color.White))
                 using (Pen pen = new Pen(
@@ -1841,7 +1875,7 @@ namespace PPTImageExporter
                 }
 
                 using (SolidBrush brHint = new SolidBrush(GlassStyle.TextSecondary))
-                    g.DrawString("支持单页、逗号与区间，例如：1, 3, 5-8", _fSmall, brHint, _rcRangeBox.X + Sf(2), _rcRangeBox.Bottom + Sf(6));
+                    g.DrawString("支持多区间与单页混排，例如：1, 3-5, 8, 10-12", _fSmall, brHint, _rcRangeBox.X + Sf(2), _rcRangeBox.Bottom + Sf(6));
 
                 // --- Right Top Card: Resolution Slider ---
                 using (SolidBrush brSec = new SolidBrush(GlassStyle.TextPrimary))
@@ -1856,8 +1890,8 @@ namespace PPTImageExporter
                     _rcRightTopCard.Y + Sf(11),
                     badgeSz.Width + Sf(14),
                     Sf(22));
-                using (GraphicsPath bp = GlassStyle.RoundedRect(badgeRc, badgeRc.Height / 2f))
-                using (SolidBrush bb = new SolidBrush(Color.FromArgb(32, 0, 114, 214)))
+                using (GraphicsPath bp = GlassStyle.RoundedRect(badgeRc, Sf(5)))
+                using (SolidBrush bb = new SolidBrush(Color.FromArgb(30, 0, 114, 214)))
                 using (SolidBrush bt = new SolidBrush(GlassStyle.AccentDark))
                 using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
@@ -1879,7 +1913,7 @@ namespace PPTImageExporter
 
                 string fmtDesc = Connect.FormatOptions[_fmtIndex].Description;
                 using (SolidBrush brDesc = new SolidBrush(GlassStyle.TextSecondary))
-                    g.DrawString(fmtDesc, _fSmall, brDesc, _rcFmtTrack.X + Sf(2), _rcFmtTrack.Bottom + Sf(8));
+                    g.DrawString(fmtDesc, _fSmall, brDesc, _rcFmtTrack.X + Sf(2), _rcFmtTrack.Bottom + Sf(13));
 
                 // 4. Footer buttons
                 GlassStyle.DrawGlassButton(g, _rcBtnOk, "开始导出", _fBtn, true, _hoverOk, _dpiScale);
@@ -1898,7 +1932,7 @@ namespace PPTImageExporter
 
         private void DrawScopeOption(Graphics g, RectangleF rect, string text, bool selected, bool hovered, bool enabled)
         {
-            float r = Sf(9);
+            float r = Sf(6);
             Color bg = !enabled
                 ? Color.FromArgb(95, 240, 243, 248)
                 : (selected ? Color.FromArgb(185, 224, 241, 255) : (hovered ? Color.FromArgb(165, 240, 246, 255) : Color.FromArgb(125, 255, 255, 255)));
@@ -1988,6 +2022,7 @@ namespace PPTImageExporter
             if (disposing)
             {
                 if (_animTimer != null) _animTimer.Dispose();
+                if (_appIcon != null) _appIcon.Dispose();
                 _fTitle.Dispose();
                 _fSub.Dispose();
                 _fSection.Dispose();
@@ -2043,6 +2078,7 @@ namespace PPTImageExporter
         private readonly Font _fTitle;
         private readonly Font _fPct;
         private readonly Font _fStatus;
+        private readonly Icon _appIcon;
 
         private int S(int px) { return (int)Math.Round(px * _dpiScale); }
         private float Sf(float px) { return px * _dpiScale; }
@@ -2061,6 +2097,8 @@ namespace PPTImageExporter
             _fStatus = new Font("Microsoft YaHei UI", 8.8f);
 
             Text = "导出进度";
+            _appIcon = GlassStyle.CreateAppIcon();
+            Icon = _appIcon;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(S(460), S(132));
@@ -2107,7 +2145,7 @@ namespace PPTImageExporter
 
                 float pad = Sf(14);
                 RectangleF card = new RectangleF(pad, pad, ClientSize.Width - pad * 2f, ClientSize.Height - pad * 2f);
-                GlassStyle.DrawGlassCard(g, card, Sf(13), _acrylicEnabled, _dpiScale);
+                GlassStyle.DrawGlassCard(g, card, Sf(10), _acrylicEnabled, _dpiScale);
 
                 float x = card.X + Sf(18);
                 float w = card.Width - Sf(36);
@@ -2146,6 +2184,7 @@ namespace PPTImageExporter
         {
             if (disposing)
             {
+                if (_appIcon != null) _appIcon.Dispose();
                 _fTitle.Dispose();
                 _fPct.Dispose();
                 _fStatus.Dispose();

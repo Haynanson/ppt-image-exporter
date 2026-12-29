@@ -1078,22 +1078,22 @@ namespace PPTImageExporter
         {
             try
             {
-                // Require Windows 11 22H2+ (Build >= 22621) for native DWMWA_SYSTEMBACKDROP_TYPE
-                if (Environment.OSVersion.Version.Major < 10 || Environment.OSVersion.Version.Build < 22621)
-                    return false;
-
+                // Do NOT rely on Environment.OSVersion (host apps like POWERPNT.EXE can shim it to 6.2).
+                // Query Win11 DWM directly via HRESULT: Win10 returns E_INVALIDARG cleanly and falls back.
                 int darkMode = 0; // Light glass
                 DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
 
-                int cornerPref = 2; // DWMWCP_ROUND
+                int cornerPref = 2; // DWMWCP_ROUND (native Win11 rounded corners + shadow)
                 DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int));
 
-                int backdrop = 3; // DWMSBT_TRANSIENTWINDOW (Acrylic frosted glass)
+                int backdrop = 3; // DWMSBT_TRANSIENTWINDOW (Win11 Acrylic frosted glass)
                 int hr1 = DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
+                if (hr1 != 0)
+                    return false;
 
                 MARGINS m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
                 int hr2 = DwmExtendFrameIntoClientArea(hwnd, ref m);
-                return hr1 == 0 && hr2 == 0;
+                return hr2 == 0;
             }
             catch
             {
@@ -1483,14 +1483,6 @@ namespace PPTImageExporter
                 else if (e.KeyCode == Keys.Enter) { ConfirmExport(); }
             };
 
-            HandleCreated += (s, e) =>
-            {
-                _acrylicEnabled = GlassStyle.EnableWin11Acrylic(Handle);
-                if (!_acrylicEnabled)
-                    BackColor = Color.FromArgb(236, 241, 248);
-                Invalidate();
-            };
-
             Shown += (s, e) =>
             {
                 if (_scopeMode == ExportScopeMode.CustomRange)
@@ -1499,6 +1491,14 @@ namespace PPTImageExporter
                     _txtRange.SelectAll();
                 }
             };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            _acrylicEnabled = GlassStyle.EnableWin11Acrylic(Handle);
+            if (!_acrylicEnabled)
+                BackColor = Color.FromArgb(236, 241, 248);
         }
 
         private void ComputeLayout()

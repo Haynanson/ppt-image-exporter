@@ -207,20 +207,9 @@ namespace PPTImageExporter
             _ribbon = ribbonUI;
         }
 
-        public void OnOpenExportDialog(object control)
-        {
-            ShowDialogAndExport(ExportScopeMode.AllSlides);
-        }
-
-        public void OnOpenSelectedDialog(object control)
-        {
-            ShowDialogAndExport(ExportScopeMode.SelectedSlides);
-        }
-
-        public void OnOpenRangeDialog(object control)
-        {
-            ShowDialogAndExport(ExportScopeMode.CustomRange);
-        }
+        public void OnOpenExportDialog(object control) { ShowDialogAndExport(ExportScopeMode.AllSlides); }
+        public void OnOpenSelectedDialog(object control) { ShowDialogAndExport(ExportScopeMode.SelectedSlides); }
+        public void OnOpenRangeDialog(object control) { ShowDialogAndExport(ExportScopeMode.CustomRange); }
 
         public void OnQuickAll4K(object control) { QuickExportAll(3840); }
         public void OnQuickAll32K(object control) { QuickExportAll(3200); }
@@ -457,7 +446,6 @@ namespace PPTImageExporter
                         bool isHidden = false;
                         try { isHidden = ((int)slide.SlideShowTransition.Hidden == -1); } catch { }
 
-                        // Always export lossless PNG from PowerPoint first, then transcode cleanly if needed
                         slide.Export(rawPngPath, "PNG", targetW, targetH);
 
                         if (idxPos == 0)
@@ -947,45 +935,166 @@ namespace PPTImageExporter
         public WindowWrapper(IntPtr handle) { Handle = handle; }
     }
 
-    // ==================== Modern Fluent UI Helpers ====================
+    // ==================== Win11 DWM Acrylic + Liquid Glass Renderer ====================
 
-    internal static class FluentStyle
+    internal static class GlassStyle
     {
-        public static readonly Color PageBg       = Color.FromArgb(245, 246, 248);
-        public static readonly Color CardBg       = Color.White;
-        public static readonly Color CardBorder   = Color.FromArgb(226, 230, 236);
-        public static readonly Color Accent       = Color.FromArgb(0, 103, 192);
-        public static readonly Color AccentHover  = Color.FromArgb(0, 89, 168);
-        public static readonly Color AccentSoft   = Color.FromArgb(236, 244, 253);
-        public static readonly Color AccentBorder = Color.FromArgb(0, 120, 212);
-        public static readonly Color TextPrimary  = Color.FromArgb(24, 27, 32);
-        public static readonly Color TextMuted    = Color.FromArgb(107, 114, 128);
-        public static readonly Color PillBg       = Color.FromArgb(248, 249, 251);
-        public static readonly Color PillHover    = Color.FromArgb(238, 241, 246);
-        public static readonly Color PillBorder   = Color.FromArgb(214, 219, 226);
-        public static readonly Color DisabledText = Color.FromArgb(165, 171, 180);
+        public static readonly Color Accent         = Color.FromArgb(0, 114, 214);
+        public static readonly Color AccentDark     = Color.FromArgb(0, 92, 184);
+        public static readonly Color AccentLight    = Color.FromArgb(40, 148, 240);
+        public static readonly Color TextPrimary    = Color.FromArgb(22, 26, 34);
+        public static readonly Color TextSecondary  = Color.FromArgb(88, 97, 112);
+        public static readonly Color TextDisabled   = Color.FromArgb(156, 163, 175);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MARGINS
+        {
+            public int Left, Right, Top, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFOHEADER
+        {
+            public int biSize;
+            public int biWidth;
+            public int biHeight;
+            public short biPlanes;
+            public short biBitCount;
+            public int biCompression;
+            public int biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public int biClrUsed;
+            public int biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFO
+        {
+            public BITMAPINFOHEADER bmiHeader;
+            public int bmiColors;
+        }
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        public static void ApplyWin11Chrome(IntPtr hwnd)
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS pMarInset);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int w, int h, IntPtr hdcSrc, int xSrc, int ySrc, int rop);
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        public static void BeginDragWindow(IntPtr hwnd)
+        {
+            ReleaseCapture();
+            SendMessage(hwnd, 0x00A1, (IntPtr)2, IntPtr.Zero); // WM_NCLBUTTONDOWN, HTCAPTION
+        }
+
+        public static bool EnableWin11Acrylic(IntPtr hwnd)
         {
             try
             {
-                // Rounded corners (Win11)
+                // Require Windows 11 22H2+ (Build >= 22621) for native DWMWA_SYSTEMBACKDROP_TYPE
+                if (Environment.OSVersion.Version.Major < 10 || Environment.OSVersion.Version.Build < 22621)
+                    return false;
+
+                int darkMode = 0; // Light glass
+                DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
+
                 int cornerPref = 2; // DWMWCP_ROUND
                 DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int));
-                // Match titlebar background to PageBg (COLORREF = 0x00BBGGRR)
-                int captionColor = (PageBg.B << 16) | (PageBg.G << 8) | PageBg.R;
-                DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+
+                int backdrop = 3; // DWMSBT_TRANSIENTWINDOW (Acrylic frosted glass)
+                int hr1 = DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
+
+                MARGINS m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                int hr2 = DwmExtendFrameIntoClientArea(hwnd, ref m);
+                return hr1 == 0 && hr2 == 0;
             }
-            catch { }
+            catch
+            {
+                return false;
+            }
         }
 
-        public static GraphicsPath CreateRoundedRect(RectangleF rect, float radius)
+        // Blits a 32bpp premultiplied ARGB bitmap directly to Win32 HDC preserving exact alpha for DWM Acrylic!
+        public static void BlitArgbToDc(Graphics targetGraphics, Bitmap argbBitmap)
+        {
+            int w = argbBitmap.Width;
+            int h = argbBitmap.Height;
+            IntPtr dstHdc = targetGraphics.GetHdc();
+            IntPtr memDc = IntPtr.Zero;
+            IntPtr hBmp = IntPtr.Zero;
+            IntPtr oldObj = IntPtr.Zero;
+            try
+            {
+                BITMAPINFO bmi = new BITMAPINFO();
+                bmi.bmiHeader.biSize = Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+                bmi.bmiHeader.biWidth = w;
+                bmi.bmiHeader.biHeight = -h; // top-down DIB
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = 0; // BI_RGB
+
+                IntPtr bitsPtr;
+                memDc = CreateCompatibleDC(dstHdc);
+                hBmp = CreateDIBSection(dstHdc, ref bmi, 0, out bitsPtr, IntPtr.Zero, 0);
+                if (hBmp == IntPtr.Zero || bitsPtr == IntPtr.Zero) return;
+
+                BitmapData bd = argbBitmap.LockBits(
+                    new Rectangle(0, 0, w, h),
+                    ImageLockMode.ReadOnly,
+                    PixelFormat.Format32bppPArgb);
+                try
+                {
+                    int bytes = Math.Abs(bd.Stride) * h;
+                    byte[] buf = new byte[bytes];
+                    Marshal.Copy(bd.Scan0, buf, 0, bytes);
+                    Marshal.Copy(buf, 0, bitsPtr, bytes);
+                }
+                finally
+                {
+                    argbBitmap.UnlockBits(bd);
+                }
+
+                oldObj = SelectObject(memDc, hBmp);
+                BitBlt(dstHdc, 0, 0, w, h, memDc, 0, 0, 0x00CC0020); // SRCCOPY
+            }
+            finally
+            {
+                if (oldObj != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, oldObj);
+                if (hBmp != IntPtr.Zero) DeleteObject(hBmp);
+                if (memDc != IntPtr.Zero) DeleteDC(memDc);
+                targetGraphics.ReleaseHdc(dstHdc);
+            }
+        }
+
+        public static GraphicsPath RoundedRect(RectangleF rect, float radius)
         {
             GraphicsPath path = new GraphicsPath();
-            float d = radius * 2f;
+            float r = Math.Max(0f, Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2f));
+            float d = r * 2f;
             if (d <= 0.5f)
             {
                 path.AddRectangle(rect);
@@ -998,308 +1107,211 @@ namespace PPTImageExporter
             path.CloseFigure();
             return path;
         }
-    }
 
-    internal class RoundedCardPanel : Panel
-    {
-        public int CornerRadius { get; set; }
-        public Color BorderColor { get; set; }
-        public Color FillColor { get; set; }
-
-        public RoundedCardPanel()
+        public static void DrawGlassCard(Graphics g, RectangleF rect, float radius, bool acrylicEnabled, float scale)
         {
-            CornerRadius = 10;
-            BorderColor = FluentStyle.CardBorder;
-            FillColor = FluentStyle.CardBg;
-            BackColor = FluentStyle.PageBg;
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        }
-
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            base.OnPaintBackground(e);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = FluentStyle.CreateRoundedRect(rect, CornerRadius))
-            using (SolidBrush br = new SolidBrush(FillColor))
-            using (Pen pen = new Pen(BorderColor, 1f))
+            // Soft ambient shadow
+            RectangleF shadowRect = new RectangleF(rect.X, rect.Y + 2f * scale, rect.Width, rect.Height);
+            using (GraphicsPath sp = RoundedRect(shadowRect, radius))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(acrylicEnabled ? 22 : 16, 15, 28, 52)))
             {
-                e.Graphics.FillPath(br, path);
-                e.Graphics.DrawPath(pen, path);
-            }
-        }
-    }
-
-    internal class RoundedTextBoxHost : Panel
-    {
-        public TextBox InnerBox { get; private set; }
-        private bool _focused;
-        private readonly float _scale;
-
-        public RoundedTextBoxHost(float dpiScale)
-        {
-            _scale = dpiScale;
-            BackColor = Color.White;
-            DoubleBuffered = true;
-            int padX = (int)Math.Round(10 * dpiScale);
-            int padY = (int)Math.Round(6 * dpiScale);
-            Padding = new Padding(padX, padY, padX, padY);
-
-            InnerBox = new TextBox
-            {
-                BorderStyle = BorderStyle.None,
-                BackColor = Color.White,
-                ForeColor = FluentStyle.TextPrimary,
-                Dock = DockStyle.Fill,
-                Font = new Font("Microsoft YaHei UI", 9.5f)
-            };
-            InnerBox.GotFocus += (s, e) => { _focused = true; Invalidate(); };
-            InnerBox.LostFocus += (s, e) => { _focused = false; Invalidate(); };
-            Controls.Add(InnerBox);
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            RectangleF rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
-            float radius = 6f * _scale;
-            using (GraphicsPath path = FluentStyle.CreateRoundedRect(rect, radius))
-            using (SolidBrush br = new SolidBrush(Color.White))
-            using (Pen pen = new Pen(_focused ? FluentStyle.AccentBorder : FluentStyle.PillBorder, _focused ? Math.Max(1.5f, 1.2f * _scale) : 1f))
-            {
-                e.Graphics.FillPath(br, path);
-                e.Graphics.DrawPath(pen, path);
-            }
-        }
-    }
-
-    internal class FluentPillButton : Control
-    {
-        private bool _selected;
-        private bool _hovered;
-        private readonly float _scale;
-
-        public bool Selected
-        {
-            get { return _selected; }
-            set { if (_selected != value) { _selected = value; Invalidate(); } }
-        }
-
-        public bool IsPrimaryAction { get; set; }
-        public bool IsSecondaryAction { get; set; }
-
-        public FluentPillButton(float dpiScale)
-        {
-            _scale = dpiScale;
-            Cursor = Cursors.Hand;
-            DoubleBuffered = true;
-            Font = new Font("Microsoft YaHei UI", 9.2f);
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
-            {
-                OnClick(EventArgs.Empty);
-                e.Handled = true;
-            }
-            base.OnKeyDown(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-
-            Color bg, border, fg;
-            if (!Enabled)
-            {
-                bg = FluentStyle.PillBg;
-                border = FluentStyle.CardBorder;
-                fg = FluentStyle.DisabledText;
-            }
-            else if (IsPrimaryAction)
-            {
-                bg = _hovered ? FluentStyle.AccentHover : FluentStyle.Accent;
-                border = bg;
-                fg = Color.White;
-            }
-            else if (IsSecondaryAction)
-            {
-                bg = _hovered ? FluentStyle.PillHover : Color.White;
-                border = FluentStyle.PillBorder;
-                fg = FluentStyle.TextPrimary;
-            }
-            else if (_selected)
-            {
-                bg = FluentStyle.Accent;
-                border = FluentStyle.Accent;
-                fg = Color.White;
-            }
-            else
-            {
-                bg = _hovered ? FluentStyle.PillHover : FluentStyle.PillBg;
-                border = _hovered ? FluentStyle.AccentBorder : FluentStyle.PillBorder;
-                fg = FluentStyle.TextPrimary;
+                g.FillPath(sb, sp);
             }
 
-            RectangleF rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
-            float radius = 7f * _scale;
-            using (GraphicsPath path = FluentStyle.CreateRoundedRect(rect, radius))
-            using (SolidBrush br = new SolidBrush(bg))
-            using (Pen pen = new Pen(border, 1f))
+            // Frosted translucent white fill with subtle top-to-bottom liquid sheen
+            using (GraphicsPath path = RoundedRect(rect, radius))
+            using (LinearGradientBrush fill = new LinearGradientBrush(
+                rect,
+                Color.FromArgb(acrylicEnabled ? 204 : 244, 255, 255, 255),
+                Color.FromArgb(acrylicEnabled ? 174 : 234, 246, 250, 255),
+                LinearGradientMode.Vertical))
             {
-                g.FillPath(br, path);
-                g.DrawPath(pen, path);
-            }
+                g.FillPath(fill, path);
 
-            TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width, Height), fg, flags);
-        }
-    }
-
-    internal class FluentRadioOption : Control
-    {
-        private bool _checked;
-        private bool _hovered;
-        private readonly float _scale;
-
-        public bool Checked
-        {
-            get { return _checked; }
-            set { if (_checked != value) { _checked = value; Invalidate(); } }
-        }
-
-        public string Subtitle { get; set; }
-
-        public FluentRadioOption(float dpiScale)
-        {
-            _scale = dpiScale;
-            Cursor = Cursors.Hand;
-            DoubleBuffered = true;
-            Font = new Font("Microsoft YaHei UI", 9.5f);
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnClick(EventArgs e)
-        {
-            if (Enabled) base.OnClick(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-
-            Color bg = !Enabled ? FluentStyle.PillBg : (_checked ? FluentStyle.AccentSoft : (_hovered ? FluentStyle.PillHover : Color.White));
-            Color border = !Enabled ? FluentStyle.CardBorder : (_checked ? FluentStyle.AccentBorder : (_hovered ? FluentStyle.PillBorder : FluentStyle.CardBorder));
-            Color fg = !Enabled ? FluentStyle.DisabledText : FluentStyle.TextPrimary;
-
-            RectangleF rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
-            float radius = 7f * _scale;
-            using (GraphicsPath path = FluentStyle.CreateRoundedRect(rect, radius))
-            using (SolidBrush br = new SolidBrush(bg))
-            using (Pen pen = new Pen(border, _checked ? Math.Max(1.4f, 1.1f * _scale) : 1f))
-            {
-                g.FillPath(br, path);
-                g.DrawPath(pen, path);
-            }
-
-            // Radio circle
-            float circleSize = 15f * _scale;
-            float cx = 12f * _scale;
-            float cy = (Height - circleSize) / 2f;
-            RectangleF outerCircle = new RectangleF(cx, cy, circleSize, circleSize);
-            if (_checked && Enabled)
-            {
-                using (SolidBrush br = new SolidBrush(FluentStyle.Accent))
-                    g.FillEllipse(br, outerCircle);
-                float innerSize = 6f * _scale;
-                RectangleF innerCircle = new RectangleF(
-                    cx + (circleSize - innerSize) / 2f,
-                    cy + (circleSize - innerSize) / 2f,
-                    innerSize, innerSize);
-                using (SolidBrush br = new SolidBrush(Color.White))
-                    g.FillEllipse(br, innerCircle);
-            }
-            else
-            {
-                using (SolidBrush br = new SolidBrush(Color.White))
-                    g.FillEllipse(br, outerCircle);
-                using (Pen pen = new Pen(Enabled ? FluentStyle.PillBorder : FluentStyle.CardBorder, Math.Max(1.3f, 1.1f * _scale)))
-                    g.DrawEllipse(pen, outerCircle);
-            }
-
-            int textX = (int)Math.Round(cx + circleSize + 10 * _scale);
-            Rectangle textRect = new Rectangle(textX, 0, Width - textX - (int)Math.Round(10 * _scale), Height);
-            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(g, Text, Font, textRect, fg, flags);
-        }
-    }
-
-    internal class FluentProgressBar : Control
-    {
-        private int _maximum = 100;
-        private int _value = 0;
-
-        public int Maximum
-        {
-            get { return _maximum; }
-            set { _maximum = Math.Max(1, value); Invalidate(); }
-        }
-
-        public int Value
-        {
-            get { return _value; }
-            set { _value = Math.Max(0, Math.Min(_maximum, value)); Invalidate(); }
-        }
-
-        public FluentProgressBar()
-        {
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float r = Height / 2f;
-            RectangleF track = new RectangleF(0, 0, Width - 1f, Height - 1f);
-            using (GraphicsPath trackPath = FluentStyle.CreateRoundedRect(track, r))
-            using (SolidBrush trackBr = new SolidBrush(Color.FromArgb(229, 233, 240)))
-            {
-                g.FillPath(trackBr, trackPath);
-            }
-
-            float ratio = (float)_value / _maximum;
-            float fillW = Math.Max(Height, (Width - 1f) * ratio);
-            if (_value > 0)
-            {
-                RectangleF fill = new RectangleF(0, 0, Math.Min(Width - 1f, fillW), Height - 1f);
-                using (GraphicsPath fillPath = FluentStyle.CreateRoundedRect(fill, r))
-                using (LinearGradientBrush fillBr = new LinearGradientBrush(
-                    fill,
-                    Color.FromArgb(0, 120, 212),
-                    Color.FromArgb(0, 96, 184),
-                    LinearGradientMode.Horizontal))
+                // Top specular glass highlight rim
+                using (Pen borderPen = new Pen(Color.FromArgb(acrylicEnabled ? 235 : 210, 255, 255, 255), Math.Max(1.2f, 1.0f * scale)))
                 {
-                    g.FillPath(fillBr, fillPath);
+                    g.DrawPath(borderPen, path);
+                }
+
+                // Subtle outer contour
+                RectangleF outer = new RectangleF(rect.X - 0.5f, rect.Y - 0.5f, rect.Width + 1f, rect.Height + 1f);
+                using (GraphicsPath op = RoundedRect(outer, radius + 0.5f))
+                using (Pen outerPen = new Pen(Color.FromArgb(acrylicEnabled ? 42 : 55, 110, 130, 165), 1f))
+                {
+                    g.DrawPath(outerPen, op);
                 }
             }
         }
+
+        public static void DrawSegmentedGlassSlider(
+            Graphics g,
+            RectangleF trackRect,
+            string[] labels,
+            int selectedIndex,
+            float animPos,
+            bool isDragging,
+            int hoveredIndex,
+            Font fontNormal,
+            Font fontSelected,
+            float scale,
+            bool acrylicEnabled)
+        {
+            int count = labels.Length;
+            float trackRadius = trackRect.Height / 2f;
+
+            // 1. Recessed frosted glass track
+            using (GraphicsPath tp = RoundedRect(trackRect, trackRadius))
+            using (LinearGradientBrush trackFill = new LinearGradientBrush(
+                trackRect,
+                Color.FromArgb(acrylicEnabled ? 110 : 140, 206, 217, 232),
+                Color.FromArgb(acrylicEnabled ? 85 : 115, 224, 232, 244),
+                LinearGradientMode.Vertical))
+            {
+                g.FillPath(trackFill, tp);
+                using (Pen innerBorder = new Pen(Color.FromArgb(70, 120, 140, 170), 1f))
+                    g.DrawPath(innerBorder, tp);
+            }
+
+            // 2. Liquid Glass sliding thumb
+            float pad = 3.5f * scale;
+            float innerW = trackRect.Width - pad * 2f;
+            float segW = innerW / count;
+            float thumbX = trackRect.X + pad + animPos * segW;
+            float thumbH = trackRect.Height - pad * 2f;
+            float expand = isDragging ? 1.5f * scale : 0f;
+            RectangleF thumbRect = new RectangleF(
+                thumbX - expand * 0.5f,
+                trackRect.Y + pad - expand * 0.35f,
+                segW + expand,
+                thumbH + expand * 0.7f);
+            float thumbRadius = thumbRect.Height / 2f;
+
+            // Subtle hover highlight on non-selected segment
+            if (hoveredIndex >= 0 && hoveredIndex < count && hoveredIndex != selectedIndex && !isDragging)
+            {
+                RectangleF hovRect = new RectangleF(
+                    trackRect.X + pad + hoveredIndex * segW,
+                    trackRect.Y + pad,
+                    segW,
+                    thumbH);
+                using (GraphicsPath hp = RoundedRect(hovRect, thumbRadius))
+                using (SolidBrush hb = new SolidBrush(Color.FromArgb(65, 255, 255, 255)))
+                {
+                    g.FillPath(hb, hp);
+                }
+            }
+
+            // Thumb drop shadow
+            RectangleF thumbShadow = new RectangleF(thumbRect.X, thumbRect.Y + 2f * scale, thumbRect.Width, thumbRect.Height);
+            using (GraphicsPath tsp = RoundedRect(thumbShadow, thumbRadius))
+            using (SolidBrush tsb = new SolidBrush(Color.FromArgb(isDragging ? 52 : 34, 0, 56, 128)))
+            {
+                g.FillPath(tsb, tsp);
+            }
+
+            // Liquid Glass luminous thumb fill (crystal frosted glass pill with specular top glow)
+            using (GraphicsPath thp = RoundedRect(thumbRect, thumbRadius))
+            {
+                using (LinearGradientBrush thFill = new LinearGradientBrush(
+                    thumbRect,
+                    Color.FromArgb(isDragging ? 250 : 244, 255, 255, 255),
+                    Color.FromArgb(isDragging ? 232 : 222, 232, 244, 255),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillPath(thFill, thp);
+                }
+
+                // Upper liquid-glass specular sheen band
+                RectangleF sheenRect = new RectangleF(
+                    thumbRect.X + 2f * scale,
+                    thumbRect.Y + 1.2f * scale,
+                    thumbRect.Width - 4f * scale,
+                    thumbRect.Height * 0.48f);
+                using (GraphicsPath shp = RoundedRect(sheenRect, sheenRect.Height / 2f))
+                using (LinearGradientBrush sheenBr = new LinearGradientBrush(
+                    sheenRect,
+                    Color.FromArgb(200, 255, 255, 255),
+                    Color.FromArgb(0, 255, 255, 255),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillPath(sheenBr, shp);
+                }
+
+                // Crisp rim border (bright white + subtle azure accent glow)
+                using (Pen rimPen = new Pen(Color.FromArgb(isDragging ? 220 : 185, 0, 120, 212), Math.Max(1.2f, 1.0f * scale)))
+                {
+                    g.DrawPath(rimPen, thp);
+                }
+            }
+
+            // 3. Segment labels (centered cleanly with GDI+ AntiAliasGridFit for alpha safety)
+            using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    RectangleF cell = new RectangleF(trackRect.X + pad + i * segW, trackRect.Y, segW, trackRect.Height);
+                    bool isActive = (i == selectedIndex);
+                    Color textColor = isActive ? AccentDark : Color.FromArgb(62, 72, 88);
+                    using (SolidBrush tb = new SolidBrush(textColor))
+                    {
+                        g.DrawString(labels[i], isActive ? fontSelected : fontNormal, tb, cell, sf);
+                    }
+                }
+            }
+        }
+
+        public static void DrawGlassButton(Graphics g, RectangleF rect, string text, Font font, bool isPrimary, bool isHovered, float scale)
+        {
+            float r = rect.Height / 2f;
+
+            // Shadow
+            RectangleF sh = new RectangleF(rect.X, rect.Y + 2f * scale, rect.Width, rect.Height);
+            using (GraphicsPath sp = RoundedRect(sh, r))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(isPrimary ? 55 : 22, isPrimary ? 0 : 20, isPrimary ? 78 : 35, isPrimary ? 160 : 60)))
+            {
+                g.FillPath(sb, sp);
+            }
+
+            using (GraphicsPath path = RoundedRect(rect, r))
+            {
+                if (isPrimary)
+                {
+                    Color cTop = isHovered ? Color.FromArgb(245, 22, 134, 232) : Color.FromArgb(238, 12, 122, 220);
+                    Color cBot = isHovered ? Color.FromArgb(250, 0, 96, 192) : Color.FromArgb(245, 0, 90, 178);
+                    using (LinearGradientBrush br = new LinearGradientBrush(rect, cTop, cBot, LinearGradientMode.Vertical))
+                        g.FillPath(br, path);
+
+                    // Top glass reflection highlight
+                    RectangleF gloss = new RectangleF(rect.X + 2f * scale, rect.Y + 1.2f * scale, rect.Width - 4f * scale, rect.Height * 0.45f);
+                    using (GraphicsPath gp = RoundedRect(gloss, gloss.Height / 2f))
+                    using (LinearGradientBrush gbr = new LinearGradientBrush(gloss, Color.FromArgb(105, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                        g.FillPath(gbr, gp);
+
+                    using (Pen p = new Pen(Color.FromArgb(130, 190, 228, 255), 1f))
+                        g.DrawPath(p, path);
+                }
+                else
+                {
+                    Color cTop = isHovered ? Color.FromArgb(238, 255, 255, 255) : Color.FromArgb(212, 255, 255, 255);
+                    Color cBot = isHovered ? Color.FromArgb(222, 238, 244, 252) : Color.FromArgb(190, 240, 245, 252);
+                    using (LinearGradientBrush br = new LinearGradientBrush(rect, cTop, cBot, LinearGradientMode.Vertical))
+                        g.FillPath(br, path);
+
+                    using (Pen p = new Pen(Color.FromArgb(isHovered ? 130 : 85, 110, 130, 160), 1f))
+                        g.DrawPath(p, path);
+                }
+            }
+
+            using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            using (SolidBrush tb = new SolidBrush(isPrimary ? Color.White : TextPrimary))
+            {
+                g.DrawString(text, font, tb, rect, sf);
+            }
+        }
     }
 
-    // ==================== Modern Export Options Dialog ====================
+    // ==================== 2-Column Liquid Glass Export Options Dialog ====================
 
     internal class ExportOptionsForm : Form
     {
@@ -1308,29 +1320,59 @@ namespace PPTImageExporter
         private readonly double _slideWpt;
         private readonly double _slideHpt;
         private readonly float _dpiScale;
+        private bool _acrylicEnabled;
 
-        private readonly FluentRadioOption _optAll;
-        private readonly FluentRadioOption _optSelected;
-        private readonly FluentRadioOption _optRange;
-        private readonly RoundedTextBoxHost _txtRangeHost;
-        private readonly List<FluentPillButton> _resButtons = new List<FluentPillButton>();
-        private readonly List<FluentPillButton> _fmtButtons = new List<FluentPillButton>();
-        private readonly Label _lblPixelBadge;
-        private readonly Label _lblFormatDesc;
+        private readonly string[] _resLabels;
+        private readonly string[] _fmtLabels;
 
+        // Interactive state
         private ExportScopeMode _scopeMode;
-        private int _selectedResIndex;
-        private int _selectedFmtIndex;
+        private int _resIndex;
+        private int _fmtIndex;
+        private float _resAnimPos;
+        private float _fmtAnimPos;
+
+        private bool _draggingRes;
+        private bool _draggingFmt;
+        private int _hoverRes = -1;
+        private int _hoverFmt = -1;
+        private int _hoverScope = -1;
+        private bool _hoverOk;
+        private bool _hoverCancel;
+        private bool _hoverClose;
+        private bool _rangeFocused;
+
+        // Cached layout rectangles
+        private RectangleF _rcClose;
+        private RectangleF _rcLeftCard;
+        private RectangleF _rcRightTopCard;
+        private RectangleF _rcRightBotCard;
+        private RectangleF[] _rcScopes = new RectangleF[3];
+        private RectangleF _rcRangeBox;
+        private RectangleF _rcResTrack;
+        private RectangleF _rcFmtTrack;
+        private RectangleF _rcBtnOk;
+        private RectangleF _rcBtnCancel;
+
+        private readonly TextBox _txtRange;
+        private readonly Timer _animTimer;
+
+        // Fonts
+        private readonly Font _fTitle;
+        private readonly Font _fSub;
+        private readonly Font _fSection;
+        private readonly Font _fBody;
+        private readonly Font _fBodyBold;
+        private readonly Font _fSmall;
+        private readonly Font _fBtn;
 
         public List<int> TargetSlideIndices { get; private set; }
         public int SelectedMaxEdgePx { get; private set; }
         public ImageFormatOption SelectedFormat { get; private set; }
         public bool IsFullPresentation { get; private set; }
 
-        private int S(int px)
-        {
-            return (int)Math.Round(px * _dpiScale);
-        }
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
+        private float Sf(float px) { return px * _dpiScale; }
 
         public ExportOptionsForm(int totalSlides, List<int> selectedSlides, double slideWpt, double slideHpt, ExportScopeMode initialScope, int defaultMaxEdgePx, string defaultFormatKey)
         {
@@ -1339,420 +1381,573 @@ namespace PPTImageExporter
             _slideWpt = slideWpt;
             _slideHpt = slideHpt;
 
-            AutoScaleMode = AutoScaleMode.None;
-            using (Graphics g = CreateGraphics())
-            {
-                _dpiScale = Math.Max(1.0f, g.DpiX / 96.0f);
-            }
+            _resLabels = Connect.ResolutionOptions.Select(r => r.ShortName).ToArray();
+            _fmtLabels = Connect.FormatOptions.Select(f => f.Label).ToArray();
 
-            Text = "图片型 PPT";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
-            Font = new Font("Microsoft YaHei UI", 9.5f);
-            BackColor = FluentStyle.PageBg;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = new Padding(S(18), S(14), S(18), S(16));
-
-            int contentW = S(460);
-
-            TableLayoutPanel root = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 5,
-                Dock = DockStyle.Fill,
-                BackColor = FluentStyle.PageBg,
-                Margin = new Padding(0)
-            };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, contentW));
-
-            // --- Header ---
-            TableLayoutPanel headerPanel = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 2,
-                Dock = DockStyle.Fill,
-                BackColor = FluentStyle.PageBg,
-                Margin = new Padding(S(2), 0, S(2), S(12))
-            };
-            headerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-
-            Label lblHeader = new Label
-            {
-                Text = "导出为图片型 PPT",
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold),
-                ForeColor = FluentStyle.TextPrimary,
-                Margin = new Padding(0, 0, 0, S(2))
-            };
-            string ratioStr = FormatAspectRatio(slideWpt, slideHpt);
-            Label lblSub = new Label
-            {
-                Text = string.Format("当前演示文稿共 {0} 页 · 画布比例 {1}", totalSlides, ratioStr),
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 8.8f),
-                ForeColor = FluentStyle.TextMuted,
-                Margin = new Padding(0)
-            };
-            headerPanel.Controls.Add(lblHeader, 0, 0);
-            headerPanel.Controls.Add(lblSub, 0, 1);
-
-            // --- Card 1: Export Scope ---
-            RoundedCardPanel cardScope = new RoundedCardPanel
-            {
-                CornerRadius = S(10),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill,
-                Padding = new Padding(S(14), S(12), S(14), S(12)),
-                Margin = new Padding(0, 0, 0, S(12))
-            };
-
-            TableLayoutPanel scopeGrid = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 6,
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0)
-            };
-            scopeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-
-            Label lblScopeTitle = MakeSectionTitle("导出范围");
-            int optH = S(34);
-
-            _optAll = new FluentRadioOption(_dpiScale)
-            {
-                Text = string.Format("全部幻灯片（共 {0} 页）", totalSlides),
-                Height = optH,
-                Dock = DockStyle.Fill,
-                Margin = new Padding(0, S(6), 0, S(5))
-            };
-            _optAll.Click += (s, e) => SetScope(ExportScopeMode.AllSlides);
-
-            string selSummary = FormatPageSummary(_selectedSlides);
-            _optSelected = new FluentRadioOption(_dpiScale)
-            {
-                Text = _selectedSlides.Count > 0
-                    ? string.Format("当前选中页（已选 {0} 页：{1}）", _selectedSlides.Count, selSummary)
-                    : "当前选中页（未检测到选中页面）",
-                Height = optH,
-                Dock = DockStyle.Fill,
-                Enabled = _selectedSlides.Count > 0,
-                Margin = new Padding(0, 0, 0, S(5))
-            };
-            _optSelected.Click += (s, e) => SetScope(ExportScopeMode.SelectedSlides);
-
-            _optRange = new FluentRadioOption(_dpiScale)
-            {
-                Text = "指定页码范围",
-                Height = optH,
-                Dock = DockStyle.Fill,
-                Margin = new Padding(0, 0, 0, S(6))
-            };
-            _optRange.Click += (s, e) =>
-            {
-                SetScope(ExportScopeMode.CustomRange);
-                _txtRangeHost.InnerBox.Focus();
-                _txtRangeHost.InnerBox.SelectAll();
-            };
-
-            _txtRangeHost = new RoundedTextBoxHost(_dpiScale)
-            {
-                Height = S(34),
-                Dock = DockStyle.Fill,
-                Margin = new Padding(S(2), 0, S(2), S(4))
-            };
-            _txtRangeHost.InnerBox.Text = _selectedSlides.Count > 0 ? selSummary : "1";
-            _txtRangeHost.InnerBox.Enter += (s, e) => SetScope(ExportScopeMode.CustomRange);
-
-            Label lblRangeHint = new Label
-            {
-                Text = "支持单页、逗号与区间，例如：1, 3, 5-8",
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 8.3f),
-                ForeColor = FluentStyle.TextMuted,
-                Margin = new Padding(S(4), 0, 0, 0)
-            };
-
-            scopeGrid.Controls.Add(lblScopeTitle, 0, 0);
-            scopeGrid.Controls.Add(_optAll, 0, 1);
-            scopeGrid.Controls.Add(_optSelected, 0, 2);
-            scopeGrid.Controls.Add(_optRange, 0, 3);
-            scopeGrid.Controls.Add(_txtRangeHost, 0, 4);
-            scopeGrid.Controls.Add(lblRangeHint, 0, 5);
-            cardScope.Controls.Add(scopeGrid);
-
-            // --- Card 2: Resolution ---
-            RoundedCardPanel cardRes = new RoundedCardPanel
-            {
-                CornerRadius = S(10),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill,
-                Padding = new Padding(S(14), S(12), S(14), S(12)),
-                Margin = new Padding(0, 0, 0, S(12))
-            };
-
-            TableLayoutPanel resGrid = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 2,
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0)
-            };
-            resGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-
-            TableLayoutPanel resHeader = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 2,
-                RowCount = 1,
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0, 0, 0, S(8))
-            };
-            resHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-            resHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-
-            Label lblResTitle = MakeSectionTitle("输出分辨率");
-            _lblPixelBadge = new Label
-            {
-                AutoSize = true,
-                Anchor = AnchorStyles.Right,
-                Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold),
-                ForeColor = FluentStyle.Accent,
-                Margin = new Padding(0)
-            };
-            resHeader.Controls.Add(lblResTitle, 0, 0);
-            resHeader.Controls.Add(_lblPixelBadge, 1, 0);
-
-            TableLayoutPanel resPills = new TableLayoutPanel
-            {
-                ColumnCount = Connect.ResolutionOptions.Length,
-                RowCount = 1,
-                Height = S(34),
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0)
-            };
-            float resPct = 100f / Connect.ResolutionOptions.Length;
-            _selectedResIndex = Connect.ResolutionOptions.Length - 1;
+            _resIndex = Connect.ResolutionOptions.Length - 1;
             for (int i = 0; i < Connect.ResolutionOptions.Length; i++)
-            {
-                resPills.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, resPct));
-                int capturedIdx = i;
-                var btn = new FluentPillButton(_dpiScale)
-                {
-                    Text = Connect.ResolutionOptions[i].ShortName,
-                    Dock = DockStyle.Fill,
-                    Margin = new Padding(i == 0 ? 0 : S(4), 0, i == Connect.ResolutionOptions.Length - 1 ? 0 : S(4), 0)
-                };
-                btn.Click += (s, e) => SelectResolution(capturedIdx);
-                _resButtons.Add(btn);
-                resPills.Controls.Add(btn, i, 0);
+                if (Connect.ResolutionOptions[i].MaxEdgePx == defaultMaxEdgePx) _resIndex = i;
+            _resAnimPos = _resIndex;
 
-                if (Connect.ResolutionOptions[i].MaxEdgePx == defaultMaxEdgePx)
-                    _selectedResIndex = i;
-            }
-
-            resGrid.Controls.Add(resHeader, 0, 0);
-            resGrid.Controls.Add(resPills, 0, 1);
-            cardRes.Controls.Add(resGrid);
-
-            // --- Card 3: Image Format ---
-            RoundedCardPanel cardFmt = new RoundedCardPanel
-            {
-                CornerRadius = S(10),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill,
-                Padding = new Padding(S(14), S(12), S(14), S(12)),
-                Margin = new Padding(0, 0, 0, S(16))
-            };
-
-            TableLayoutPanel fmtGrid = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 3,
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0)
-            };
-            fmtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-
-            Label lblFmtTitle = MakeSectionTitle("图片格式");
-            lblFmtTitle.Margin = new Padding(0, 0, 0, S(8));
-
-            TableLayoutPanel fmtPills = new TableLayoutPanel
-            {
-                ColumnCount = Connect.FormatOptions.Length,
-                RowCount = 1,
-                Height = S(34),
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0, 0, 0, S(6))
-            };
-            float fmtPct = 100f / Connect.FormatOptions.Length;
-            _selectedFmtIndex = 0;
+            _fmtIndex = 0;
             for (int i = 0; i < Connect.FormatOptions.Length; i++)
-            {
-                fmtPills.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, fmtPct));
-                int capturedIdx = i;
-                var btn = new FluentPillButton(_dpiScale)
-                {
-                    Text = Connect.FormatOptions[i].Label,
-                    Dock = DockStyle.Fill,
-                    Margin = new Padding(i == 0 ? 0 : S(4), 0, i == Connect.FormatOptions.Length - 1 ? 0 : S(4), 0)
-                };
-                btn.Click += (s, e) => SelectFormat(capturedIdx);
-                _fmtButtons.Add(btn);
-                fmtPills.Controls.Add(btn, i, 0);
-
-                if (string.Equals(Connect.FormatOptions[i].Key, defaultFormatKey, StringComparison.OrdinalIgnoreCase))
-                    _selectedFmtIndex = i;
-            }
-
-            _lblFormatDesc = new Label
-            {
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 8.3f),
-                ForeColor = FluentStyle.TextMuted,
-                Margin = new Padding(S(2), 0, 0, 0)
-            };
-
-            fmtGrid.Controls.Add(lblFmtTitle, 0, 0);
-            fmtGrid.Controls.Add(fmtPills, 0, 1);
-            fmtGrid.Controls.Add(_lblFormatDesc, 0, 2);
-            cardFmt.Controls.Add(fmtGrid);
-
-            // --- Footer Action Buttons ---
-            FlowLayoutPanel footer = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.RightToLeft,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill,
-                WrapContents = false,
-                BackColor = FluentStyle.PageBg,
-                Margin = new Padding(0)
-            };
-
-            var btnCancel = new FluentPillButton(_dpiScale)
-            {
-                Text = "取消",
-                IsSecondaryAction = true,
-                Size = new Size(S(92), S(36)),
-                Font = new Font("Microsoft YaHei UI", 9.5f),
-                Margin = new Padding(S(10), 0, 0, 0)
-            };
-            btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
-
-            var btnOk = new FluentPillButton(_dpiScale)
-            {
-                Text = "开始导出",
-                IsPrimaryAction = true,
-                Size = new Size(S(116), S(36)),
-                Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
-                Margin = new Padding(0)
-            };
-            btnOk.Click += OnConfirmClick;
-
-            footer.Controls.Add(btnCancel);
-            footer.Controls.Add(btnOk);
-
-            root.Controls.Add(headerPanel, 0, 0);
-            root.Controls.Add(cardScope, 0, 1);
-            root.Controls.Add(cardRes, 0, 2);
-            root.Controls.Add(cardFmt, 0, 3);
-            root.Controls.Add(footer, 0, 4);
-            Controls.Add(root);
-
-            SelectResolution(_selectedResIndex);
-            SelectFormat(_selectedFmtIndex);
+                if (string.Equals(Connect.FormatOptions[i].Key, defaultFormatKey, StringComparison.OrdinalIgnoreCase)) _fmtIndex = i;
+            _fmtAnimPos = _fmtIndex;
 
             if (initialScope == ExportScopeMode.SelectedSlides && _selectedSlides.Count > 0)
-                SetScope(ExportScopeMode.SelectedSlides);
+                _scopeMode = ExportScopeMode.SelectedSlides;
             else if (initialScope == ExportScopeMode.CustomRange)
-                SetScope(ExportScopeMode.CustomRange);
+                _scopeMode = ExportScopeMode.CustomRange;
             else
-                SetScope(ExportScopeMode.AllSlides);
+                _scopeMode = ExportScopeMode.AllSlides;
+
+            AutoScaleMode = AutoScaleMode.None;
+            using (Graphics g = CreateGraphics())
+                _dpiScale = Math.Max(1.0f, g.DpiX / 96.0f);
+
+            _fTitle    = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold);
+            _fSub      = new Font("Microsoft YaHei UI", 8.8f);
+            _fSection  = new Font("Microsoft YaHei UI", 9.6f, FontStyle.Bold);
+            _fBody     = new Font("Microsoft YaHei UI", 9.2f);
+            _fBodyBold = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold);
+            _fSmall    = new Font("Microsoft YaHei UI", 8.2f);
+            _fBtn      = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+
+            Text = "图片型 PPT";
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(S(760), S(388));
+            BackColor = Color.Black;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+
+            ComputeLayout();
+
+            // Native single-line TextBox placed cleanly inside our rounded glass input frame
+            string selSummary = FormatPageSummary(_selectedSlides);
+            _txtRange = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = Color.White,
+                ForeColor = GlassStyle.TextPrimary,
+                Font = _fBody,
+                Text = _selectedSlides.Count > 0 ? selSummary : "1"
+            };
+            PositionRangeTextBox();
+            _txtRange.GotFocus += (s, e) => { _rangeFocused = true; _scopeMode = ExportScopeMode.CustomRange; Invalidate(); };
+            _txtRange.LostFocus += (s, e) => { _rangeFocused = false; Invalidate(); };
+            Controls.Add(_txtRange);
+
+            _animTimer = new Timer { Interval = 16 };
+            _animTimer.Tick += OnAnimTick;
 
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
-                else if (e.KeyCode == Keys.Enter) { OnConfirmClick(this, EventArgs.Empty); }
+                else if (e.KeyCode == Keys.Enter) { ConfirmExport(); }
             };
 
-            HandleCreated += (s, e) => FluentStyle.ApplyWin11Chrome(Handle);
+            HandleCreated += (s, e) =>
+            {
+                _acrylicEnabled = GlassStyle.EnableWin11Acrylic(Handle);
+                if (!_acrylicEnabled)
+                    BackColor = Color.FromArgb(236, 241, 248);
+                Invalidate();
+            };
+
             Shown += (s, e) =>
             {
                 if (_scopeMode == ExportScopeMode.CustomRange)
                 {
-                    _txtRangeHost.InnerBox.Focus();
-                    _txtRangeHost.InnerBox.SelectAll();
+                    _txtRange.Focus();
+                    _txtRange.SelectAll();
                 }
             };
         }
 
-        private Label MakeSectionTitle(string text)
+        private void ComputeLayout()
         {
-            return new Label
+            float pad = Sf(20);
+            float gap = Sf(14);
+            float headerH = Sf(52);
+            float footerH = Sf(52);
+            float cardY = pad + headerH;
+            float cardH = ClientSize.Height - cardY - footerH - pad;
+
+            float closeSize = Sf(30);
+            _rcClose = new RectangleF(ClientSize.Width - pad - closeSize, pad - Sf(2), closeSize, closeSize);
+
+            float totalW = ClientSize.Width - pad * 2f;
+            float leftW = (totalW - gap) * 0.455f;
+            float rightW = totalW - gap - leftW;
+
+            _rcLeftCard = new RectangleF(pad, cardY, leftW, cardH);
+
+            float topRightH = (cardH - gap) * 0.47f;
+            float botRightH = cardH - gap - topRightH;
+            _rcRightTopCard = new RectangleF(pad + leftW + gap, cardY, rightW, topRightH);
+            _rcRightBotCard = new RectangleF(pad + leftW + gap, cardY + topRightH + gap, rightW, botRightH);
+
+            // Left card internal layout
+            float lx = _rcLeftCard.X + Sf(14);
+            float lw = _rcLeftCard.Width - Sf(28);
+            float ly = _rcLeftCard.Y + Sf(38);
+            float optH = Sf(34);
+            float optGap = Sf(7);
+            for (int i = 0; i < 3; i++)
             {
-                Text = text,
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold),
-                ForeColor = FluentStyle.TextPrimary,
-                Margin = new Padding(0)
-            };
+                _rcScopes[i] = new RectangleF(lx, ly + i * (optH + optGap), lw, optH);
+            }
+            _rcRangeBox = new RectangleF(lx, _rcScopes[2].Bottom + Sf(8), lw, Sf(33));
+
+            // Right top card track
+            _rcResTrack = new RectangleF(
+                _rcRightTopCard.X + Sf(14),
+                _rcRightTopCard.Y + Sf(44),
+                _rcRightTopCard.Width - Sf(28),
+                Sf(42));
+
+            // Right bottom card track
+            _rcFmtTrack = new RectangleF(
+                _rcRightBotCard.X + Sf(14),
+                _rcRightBotCard.Y + Sf(40),
+                _rcRightBotCard.Width - Sf(28),
+                Sf(42));
+
+            // Footer buttons
+            float btnH = Sf(36);
+            float btnY = ClientSize.Height - pad - btnH + Sf(2);
+            float cancelW = Sf(94);
+            float okW = Sf(126);
+            _rcBtnCancel = new RectangleF(ClientSize.Width - pad - cancelW, btnY, cancelW, btnH);
+            _rcBtnOk = new RectangleF(_rcBtnCancel.X - Sf(10) - okW, btnY, okW, btnH);
         }
 
-        private void SetScope(ExportScopeMode mode)
+        private void PositionRangeTextBox()
         {
-            _scopeMode = mode;
-            _optAll.Checked = (mode == ExportScopeMode.AllSlides);
-            _optSelected.Checked = (mode == ExportScopeMode.SelectedSlides);
-            _optRange.Checked = (mode == ExportScopeMode.CustomRange);
+            if (_txtRange == null) return;
+            int padX = S(10);
+            int txtH = _txtRange.PreferredHeight;
+            int y = (int)Math.Round(_rcRangeBox.Y + (_rcRangeBox.Height - txtH) / 2f);
+            _txtRange.Location = new Point((int)Math.Round(_rcRangeBox.X) + padX, y);
+            _txtRange.Width = (int)Math.Round(_rcRangeBox.Width) - padX * 2;
         }
 
-        private void SelectResolution(int index)
+        private void OnAnimTick(object sender, EventArgs e)
         {
-            _selectedResIndex = index;
-            for (int i = 0; i < _resButtons.Count; i++)
-                _resButtons[i].Selected = (i == index);
+            bool needMore = false;
+            if (!_draggingRes)
+            {
+                float diff = _resIndex - _resAnimPos;
+                if (Math.Abs(diff) < 0.01f) _resAnimPos = _resIndex;
+                else { _resAnimPos += diff * 0.28f; needMore = true; }
+            }
+            if (!_draggingFmt)
+            {
+                float diff = _fmtIndex - _fmtAnimPos;
+                if (Math.Abs(diff) < 0.01f) _fmtAnimPos = _fmtIndex;
+                else { _fmtAnimPos += diff * 0.28f; needMore = true; }
+            }
 
-            int w, h;
-            Connect.ComputePixelSize(_slideWpt, _slideHpt, Connect.ResolutionOptions[index].MaxEdgePx, out w, out h);
-            _lblPixelBadge.Text = string.Format("{0} × {1} px", w, h);
+            Invalidate();
+            if (!needMore) _animTimer.Stop();
         }
 
-        private void SelectFormat(int index)
+        private void StartAnim()
         {
-            _selectedFmtIndex = index;
-            for (int i = 0; i < _fmtButtons.Count; i++)
-                _fmtButtons[i].Selected = (i == index);
-            _lblFormatDesc.Text = Connect.FormatOptions[index].Description;
+            if (!_animTimer.Enabled) _animTimer.Start();
         }
 
-        private void OnConfirmClick(object sender, EventArgs e)
+        private float TrackPosFromX(RectangleF track, int count, float mouseX)
         {
-            SelectedMaxEdgePx = Connect.ResolutionOptions[_selectedResIndex].MaxEdgePx;
-            SelectedFormat = Connect.FormatOptions[_selectedFmtIndex];
+            float pad = Sf(3.5f);
+            float segW = (track.Width - pad * 2f) / count;
+            float rel = (mouseX - (track.X + pad) - segW / 2f) / segW;
+            return Math.Max(0f, Math.Min(count - 1f, rel));
+        }
+
+        private int SegmentIndexFromX(RectangleF track, int count, float mouseX)
+        {
+            float pad = Sf(3.5f);
+            float segW = (track.Width - pad * 2f) / count;
+            int idx = (int)Math.Floor((mouseX - (track.X + pad)) / segW);
+            return Math.Max(0, Math.Min(count - 1, idx));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            PointF pt = e.Location;
+
+            if (_rcClose.Contains(pt))
+            {
+                DialogResult = DialogResult.Cancel;
+                Close();
+                return;
+            }
+            if (_rcBtnCancel.Contains(pt))
+            {
+                DialogResult = DialogResult.Cancel;
+                Close();
+                return;
+            }
+            if (_rcBtnOk.Contains(pt))
+            {
+                ConfirmExport();
+                return;
+            }
+
+            // Scope options
+            for (int i = 0; i < 3; i++)
+            {
+                if (_rcScopes[i].Contains(pt))
+                {
+                    if (i == 1 && _selectedSlides.Count == 0) return;
+                    _scopeMode = (ExportScopeMode)i;
+                    if (i == 2)
+                    {
+                        _txtRange.Focus();
+                        _txtRange.SelectAll();
+                    }
+                    else
+                    {
+                        Focus();
+                    }
+                    Invalidate();
+                    return;
+                }
+            }
+
+            if (_rcRangeBox.Contains(pt))
+            {
+                _scopeMode = ExportScopeMode.CustomRange;
+                _txtRange.Focus();
+                Invalidate();
+                return;
+            }
+
+            // Resolution segmented slider (click or drag!)
+            if (_rcResTrack.Contains(pt))
+            {
+                _draggingRes = true;
+                Capture = true;
+                _resAnimPos = TrackPosFromX(_rcResTrack, _resLabels.Length, pt.X);
+                _resIndex = (int)Math.Round(_resAnimPos);
+                Invalidate();
+                return;
+            }
+
+            // Format segmented slider (click or drag!)
+            if (_rcFmtTrack.Contains(pt))
+            {
+                _draggingFmt = true;
+                Capture = true;
+                _fmtAnimPos = TrackPosFromX(_rcFmtTrack, _fmtLabels.Length, pt.X);
+                _fmtIndex = (int)Math.Round(_fmtAnimPos);
+                Invalidate();
+                return;
+            }
+
+            // Drag window from header or empty backdrop
+            if (pt.Y < _rcLeftCard.Y || (!_rcLeftCard.Contains(pt) && !_rcRightTopCard.Contains(pt) && !_rcRightBotCard.Contains(pt)))
+            {
+                GlassStyle.BeginDragWindow(Handle);
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            PointF pt = e.Location;
+
+            if (_draggingRes)
+            {
+                _resAnimPos = TrackPosFromX(_rcResTrack, _resLabels.Length, pt.X);
+                _resIndex = (int)Math.Round(_resAnimPos);
+                Invalidate();
+                return;
+            }
+            if (_draggingFmt)
+            {
+                _fmtAnimPos = TrackPosFromX(_rcFmtTrack, _fmtLabels.Length, pt.X);
+                _fmtIndex = (int)Math.Round(_fmtAnimPos);
+                Invalidate();
+                return;
+            }
+
+            bool hClose = _rcClose.Contains(pt);
+            bool hOk = _rcBtnOk.Contains(pt);
+            bool hCancel = _rcBtnCancel.Contains(pt);
+
+            int hScope = -1;
+            for (int i = 0; i < 3; i++)
+                if (_rcScopes[i].Contains(pt) && !(i == 1 && _selectedSlides.Count == 0)) hScope = i;
+
+            int hRes = _rcResTrack.Contains(pt) ? SegmentIndexFromX(_rcResTrack, _resLabels.Length, pt.X) : -1;
+            int hFmt = _rcFmtTrack.Contains(pt) ? SegmentIndexFromX(_rcFmtTrack, _fmtLabels.Length, pt.X) : -1;
+
+            bool interactive = hClose || hOk || hCancel || hScope >= 0 || hRes >= 0 || hFmt >= 0;
+            Cursor = interactive ? Cursors.Hand : Cursors.Default;
+
+            if (hClose != _hoverClose || hOk != _hoverOk || hCancel != _hoverCancel ||
+                hScope != _hoverScope || hRes != _hoverRes || hFmt != _hoverFmt)
+            {
+                _hoverClose = hClose;
+                _hoverOk = hOk;
+                _hoverCancel = hCancel;
+                _hoverScope = hScope;
+                _hoverRes = hRes;
+                _hoverFmt = hFmt;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_draggingRes)
+            {
+                _draggingRes = false;
+                Capture = false;
+                _resIndex = Math.Max(0, Math.Min(_resLabels.Length - 1, (int)Math.Round(_resAnimPos)));
+                StartAnim();
+                Invalidate();
+            }
+            if (_draggingFmt)
+            {
+                _draggingFmt = false;
+                Capture = false;
+                _fmtIndex = Math.Max(0, Math.Min(_fmtLabels.Length - 1, (int)Math.Round(_fmtAnimPos)));
+                StartAnim();
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (!_draggingRes && !_draggingFmt)
+            {
+                _hoverClose = _hoverOk = _hoverCancel = false;
+                _hoverScope = _hoverRes = _hoverFmt = -1;
+                Invalidate();
+            }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // Fully painted via 32bpp ARGB composition in OnPaint
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (Bitmap canvas = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppPArgb))
+            using (Graphics g = Graphics.FromImage(canvas))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+                // 1. Glass backdrop base
+                if (_acrylicEnabled)
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.Clear(Color.FromArgb(34, 240, 246, 255));
+                    g.CompositingMode = CompositingMode.SourceOver;
+                }
+                else
+                {
+                    using (LinearGradientBrush fallbackBg = new LinearGradientBrush(
+                        new Rectangle(0, 0, ClientSize.Width, ClientSize.Height),
+                        Color.FromArgb(240, 245, 252),
+                        Color.FromArgb(228, 236, 247),
+                        LinearGradientMode.ForwardDiagonal))
+                    {
+                        g.FillRectangle(fallbackBg, 0, 0, ClientSize.Width, ClientSize.Height);
+                    }
+                }
+
+                // 2. Top header
+                float pad = Sf(20);
+                using (SolidBrush brTitle = new SolidBrush(GlassStyle.TextPrimary))
+                    g.DrawString("导出为图片型 PPT", _fTitle, brTitle, pad + Sf(2), pad - Sf(2));
+
+                string subText = string.Format("当前演示文稿共 {0} 页 · 画布比例 {1}", _totalSlides, FormatAspectRatio(_slideWpt, _slideHpt));
+                using (SolidBrush brSub = new SolidBrush(GlassStyle.TextSecondary))
+                    g.DrawString(subText, _fSub, brSub, pad + Sf(3), pad + Sf(25));
+
+                // Close button (frosted circle)
+                if (_hoverClose)
+                {
+                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(215, 232, 65, 65)))
+                        g.FillEllipse(hb, _rcClose);
+                }
+                else
+                {
+                    using (SolidBrush nb = new SolidBrush(Color.FromArgb(_acrylicEnabled ? 120 : 170, 255, 255, 255)))
+                        g.FillEllipse(nb, _rcClose);
+                }
+                float cx = _rcClose.X + _rcClose.Width / 2f;
+                float cy = _rcClose.Y + _rcClose.Height / 2f;
+                float xr = Sf(5.2f);
+                using (Pen xp = new Pen(_hoverClose ? Color.White : GlassStyle.TextSecondary, Math.Max(1.5f, Sf(1.4f))))
+                {
+                    xp.StartCap = LineCap.Round;
+                    xp.EndCap = LineCap.Round;
+                    g.DrawLine(xp, cx - xr, cy - xr, cx + xr, cy + xr);
+                    g.DrawLine(xp, cx + xr, cy - xr, cx - xr, cy + xr);
+                }
+
+                // 3. Draw 3 Liquid Glass Cards (2-column layout)
+                float cardR = Sf(13);
+                GlassStyle.DrawGlassCard(g, _rcLeftCard, cardR, _acrylicEnabled, _dpiScale);
+                GlassStyle.DrawGlassCard(g, _rcRightTopCard, cardR, _acrylicEnabled, _dpiScale);
+                GlassStyle.DrawGlassCard(g, _rcRightBotCard, cardR, _acrylicEnabled, _dpiScale);
+
+                // --- Left Card: Export Scope ---
+                using (SolidBrush brSec = new SolidBrush(GlassStyle.TextPrimary))
+                    g.DrawString("导出范围", _fSection, brSec, _rcLeftCard.X + Sf(14), _rcLeftCard.Y + Sf(12));
+
+                string selSummary = FormatPageSummary(_selectedSlides);
+                string[] scopeTexts = new[]
+                {
+                    string.Format("全部幻灯片（共 {0} 页）", _totalSlides),
+                    _selectedSlides.Count > 0
+                        ? string.Format("当前选中页（已选 {0} 页：{1}）", _selectedSlides.Count, selSummary)
+                        : "当前选中页（未检测到选中页面）",
+                    "指定页码范围"
+                };
+
+                for (int i = 0; i < 3; i++)
+                {
+                    bool enabled = !(i == 1 && _selectedSlides.Count == 0);
+                    bool selected = ((int)_scopeMode == i) && enabled;
+                    bool hovered = (_hoverScope == i) && enabled;
+                    DrawScopeOption(g, _rcScopes[i], scopeTexts[i], selected, hovered, enabled);
+                }
+
+                // Rounded input host behind _txtRange
+                float inR = Sf(8);
+                using (GraphicsPath rp = GlassStyle.RoundedRect(_rcRangeBox, inR))
+                using (SolidBrush rb = new SolidBrush(Color.White))
+                using (Pen pen = new Pen(
+                    (_rangeFocused || _scopeMode == ExportScopeMode.CustomRange) ? GlassStyle.Accent : Color.FromArgb(140, 175, 190, 210),
+                    (_rangeFocused || _scopeMode == ExportScopeMode.CustomRange) ? Math.Max(1.5f, Sf(1.2f)) : 1f))
+                {
+                    g.FillPath(rb, rp);
+                    g.DrawPath(pen, rp);
+                }
+
+                using (SolidBrush brHint = new SolidBrush(GlassStyle.TextSecondary))
+                    g.DrawString("支持单页、逗号与区间，例如：1, 3, 5-8", _fSmall, brHint, _rcRangeBox.X + Sf(2), _rcRangeBox.Bottom + Sf(6));
+
+                // --- Right Top Card: Resolution Slider ---
+                using (SolidBrush brSec = new SolidBrush(GlassStyle.TextPrimary))
+                    g.DrawString("输出分辨率", _fSection, brSec, _rcRightTopCard.X + Sf(14), _rcRightTopCard.Y + Sf(13));
+
+                int pxW, pxH;
+                Connect.ComputePixelSize(_slideWpt, _slideHpt, Connect.ResolutionOptions[_resIndex].MaxEdgePx, out pxW, out pxH);
+                string badgeText = string.Format("{0} × {1} px", pxW, pxH);
+                SizeF badgeSz = g.MeasureString(badgeText, _fSmall);
+                RectangleF badgeRc = new RectangleF(
+                    _rcRightTopCard.Right - Sf(14) - badgeSz.Width - Sf(14),
+                    _rcRightTopCard.Y + Sf(11),
+                    badgeSz.Width + Sf(14),
+                    Sf(22));
+                using (GraphicsPath bp = GlassStyle.RoundedRect(badgeRc, badgeRc.Height / 2f))
+                using (SolidBrush bb = new SolidBrush(Color.FromArgb(32, 0, 114, 214)))
+                using (SolidBrush bt = new SolidBrush(GlassStyle.AccentDark))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.FillPath(bb, bp);
+                    g.DrawString(badgeText, _fSmall, bt, badgeRc, sf);
+                }
+
+                GlassStyle.DrawSegmentedGlassSlider(
+                    g, _rcResTrack, _resLabels, _resIndex, _resAnimPos, _draggingRes, _hoverRes,
+                    _fBody, _fBodyBold, _dpiScale, _acrylicEnabled);
+
+                // --- Right Bottom Card: Image Format Slider ---
+                using (SolidBrush brSec = new SolidBrush(GlassStyle.TextPrimary))
+                    g.DrawString("图片格式", _fSection, brSec, _rcRightBotCard.X + Sf(14), _rcRightBotCard.Y + Sf(12));
+
+                GlassStyle.DrawSegmentedGlassSlider(
+                    g, _rcFmtTrack, _fmtLabels, _fmtIndex, _fmtAnimPos, _draggingFmt, _hoverFmt,
+                    _fBody, _fBodyBold, _dpiScale, _acrylicEnabled);
+
+                string fmtDesc = Connect.FormatOptions[_fmtIndex].Description;
+                using (SolidBrush brDesc = new SolidBrush(GlassStyle.TextSecondary))
+                    g.DrawString(fmtDesc, _fSmall, brDesc, _rcFmtTrack.X + Sf(2), _rcFmtTrack.Bottom + Sf(8));
+
+                // 4. Footer buttons
+                GlassStyle.DrawGlassButton(g, _rcBtnOk, "开始导出", _fBtn, true, _hoverOk, _dpiScale);
+                GlassStyle.DrawGlassButton(g, _rcBtnCancel, "取消", _fBody, false, _hoverCancel, _dpiScale);
+
+                // Subtle window outer border
+                if (!_acrylicEnabled)
+                {
+                    using (Pen wp = new Pen(Color.FromArgb(160, 180, 200), 1f))
+                        g.DrawRectangle(wp, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+                }
+
+                GlassStyle.BlitArgbToDc(e.Graphics, canvas);
+            }
+        }
+
+        private void DrawScopeOption(Graphics g, RectangleF rect, string text, bool selected, bool hovered, bool enabled)
+        {
+            float r = Sf(9);
+            Color bg = !enabled
+                ? Color.FromArgb(95, 240, 243, 248)
+                : (selected ? Color.FromArgb(185, 224, 241, 255) : (hovered ? Color.FromArgb(165, 240, 246, 255) : Color.FromArgb(125, 255, 255, 255)));
+            Color bd = !enabled
+                ? Color.FromArgb(60, 180, 190, 205)
+                : (selected ? GlassStyle.Accent : Color.FromArgb(hovered ? 120 : 75, 145, 165, 190));
+
+            using (GraphicsPath path = GlassStyle.RoundedRect(rect, r))
+            using (SolidBrush br = new SolidBrush(bg))
+            using (Pen pen = new Pen(bd, selected ? Math.Max(1.4f, Sf(1.1f)) : 1f))
+            {
+                g.FillPath(br, path);
+                g.DrawPath(pen, path);
+            }
+
+            // Radio circle
+            float cs = Sf(15);
+            float cx = rect.X + Sf(11);
+            float cy = rect.Y + (rect.Height - cs) / 2f;
+            RectangleF outer = new RectangleF(cx, cy, cs, cs);
+            if (selected)
+            {
+                using (SolidBrush br = new SolidBrush(GlassStyle.Accent))
+                    g.FillEllipse(br, outer);
+                float isz = Sf(5.8f);
+                using (SolidBrush br = new SolidBrush(Color.White))
+                    g.FillEllipse(br, cx + (cs - isz) / 2f, cy + (cs - isz) / 2f, isz, isz);
+            }
+            else
+            {
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
+                    g.FillEllipse(br, outer);
+                using (Pen pen = new Pen(enabled ? Color.FromArgb(160, 130, 145, 168) : Color.FromArgb(120, 180, 190, 200), Math.Max(1.3f, Sf(1.1f))))
+                    g.DrawEllipse(pen, outer);
+            }
+
+            float tx = cx + cs + Sf(9);
+            RectangleF textRc = new RectangleF(tx, rect.Y, rect.Right - tx - Sf(8), rect.Height);
+            using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (SolidBrush tb = new SolidBrush(enabled ? (selected ? GlassStyle.AccentDark : GlassStyle.TextPrimary) : GlassStyle.TextDisabled))
+            {
+                g.DrawString(text, selected ? _fBodyBold : _fBody, tb, textRc, sf);
+            }
+        }
+
+        private void ConfirmExport()
+        {
+            SelectedMaxEdgePx = Connect.ResolutionOptions[_resIndex].MaxEdgePx;
+            SelectedFormat = Connect.FormatOptions[_fmtIndex];
 
             if (_scopeMode == ExportScopeMode.AllSlides)
             {
@@ -1773,11 +1968,11 @@ namespace PPTImageExporter
             {
                 List<int> parsed;
                 string err;
-                if (!Connect.TryParsePageRange(_txtRangeHost.InnerBox.Text, _totalSlides, out parsed, out err))
+                if (!Connect.TryParsePageRange(_txtRange.Text, _totalSlides, out parsed, out err))
                 {
                     MessageBox.Show(this, err, "页码格式错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    _txtRangeHost.InnerBox.Focus();
-                    _txtRangeHost.InnerBox.SelectAll();
+                    _txtRange.Focus();
+                    _txtRange.SelectAll();
                     return;
                 }
                 TargetSlideIndices = parsed;
@@ -1786,6 +1981,22 @@ namespace PPTImageExporter
 
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_animTimer != null) _animTimer.Dispose();
+                _fTitle.Dispose();
+                _fSub.Dispose();
+                _fSection.Dispose();
+                _fBody.Dispose();
+                _fBodyBold.Dispose();
+                _fSmall.Dispose();
+                _fBtn.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         private static string FormatAspectRatio(double w, double h)
@@ -1805,10 +2016,7 @@ namespace PPTImageExporter
             int start = pages[0], prev = pages[0];
             for (int i = 1; i < pages.Count; i++)
             {
-                if (pages[i] == prev + 1)
-                {
-                    prev = pages[i];
-                }
+                if (pages[i] == prev + 1) prev = pages[i];
                 else
                 {
                     ranges.Add(start == prev ? start.ToString() : start + "-" + prev);
@@ -1817,137 +2025,132 @@ namespace PPTImageExporter
             }
             ranges.Add(start == prev ? start.ToString() : start + "-" + prev);
             string joined = string.Join(", ", ranges);
-            return joined.Length > 26 ? joined.Substring(0, 23) + "..." : joined;
+            return joined.Length > 20 ? joined.Substring(0, 17) + "..." : joined;
         }
     }
 
-    // ==================== Modern Progress Dialog ====================
+    // ==================== Liquid Glass Progress Dialog ====================
 
     internal class ProgressForm : Form
     {
         private readonly float _dpiScale;
-        private readonly Label _lblTitle;
-        private readonly Label _lblPercent;
-        private readonly Label _lblStatus;
-        private readonly FluentProgressBar _bar;
+        private bool _acrylicEnabled;
+        private readonly int _totalSlides;
+        private readonly string _titleText;
+        private int _current;
+        private string _statusText = "正在初始化...";
 
-        private int S(int px)
-        {
-            return (int)Math.Round(px * _dpiScale);
-        }
+        private readonly Font _fTitle;
+        private readonly Font _fPct;
+        private readonly Font _fStatus;
+
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
+        private float Sf(float px) { return px * _dpiScale; }
 
         public ProgressForm(int totalSlides, int w, int h, string formatLabel)
         {
+            _totalSlides = Math.Max(1, totalSlides);
+            _titleText = string.Format("正在导出 {0} × {1} ({2})", w, h, formatLabel);
+
             AutoScaleMode = AutoScaleMode.None;
             using (Graphics g = CreateGraphics())
-            {
                 _dpiScale = Math.Max(1.0f, g.DpiX / 96.0f);
-            }
+
+            _fTitle  = new Font("Microsoft YaHei UI", 10.2f, FontStyle.Bold);
+            _fPct    = new Font("Microsoft YaHei UI", 10.2f, FontStyle.Bold);
+            _fStatus = new Font("Microsoft YaHei UI", 8.8f);
 
             Text = "导出进度";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            ControlBox = false;
-            MaximizeBox = false;
-            MinimizeBox = false;
+            FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Microsoft YaHei UI", 9.5f);
-            BackColor = FluentStyle.PageBg;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = new Padding(S(16));
+            ClientSize = new Size(S(460), S(132));
+            BackColor = Color.Black;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
 
-            RoundedCardPanel card = new RoundedCardPanel
-            {
-                CornerRadius = S(10),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill,
-                Padding = new Padding(S(18), S(16), S(18), S(16)),
-                Margin = new Padding(0)
-            };
-
-            TableLayoutPanel layout = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1,
-                RowCount = 3,
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0)
-            };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(410)));
-
-            TableLayoutPanel topRow = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 2,
-                RowCount = 1,
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Margin = new Padding(0, 0, 0, S(12))
-            };
-            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 80f));
-            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
-
-            _lblTitle = new Label
-            {
-                Text = string.Format("正在导出 {0} × {1} ({2})", w, h, formatLabel),
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold),
-                ForeColor = FluentStyle.TextPrimary,
-                Margin = new Padding(0)
-            };
-
-            _lblPercent = new Label
-            {
-                Text = "0%",
-                AutoSize = true,
-                Anchor = AnchorStyles.Right,
-                Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold),
-                ForeColor = FluentStyle.Accent,
-                Margin = new Padding(0)
-            };
-            topRow.Controls.Add(_lblTitle, 0, 0);
-            topRow.Controls.Add(_lblPercent, 1, 0);
-
-            _bar = new FluentProgressBar
-            {
-                Dock = DockStyle.Fill,
-                Height = S(10),
-                Maximum = Math.Max(1, totalSlides),
-                Value = 0,
-                Margin = new Padding(0, 0, 0, S(12))
-            };
-
-            _lblStatus = new Label
-            {
-                Text = "正在初始化...",
-                AutoSize = true,
-                Font = new Font("Microsoft YaHei UI", 8.8f),
-                ForeColor = FluentStyle.TextMuted,
-                Margin = new Padding(0)
-            };
-
-            layout.Controls.Add(topRow, 0, 0);
-            layout.Controls.Add(_bar, 0, 1);
-            layout.Controls.Add(_lblStatus, 0, 2);
-            card.Controls.Add(layout);
-            Controls.Add(card);
-
-            HandleCreated += (s, e) => FluentStyle.ApplyWin11Chrome(Handle);
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            _acrylicEnabled = GlassStyle.EnableWin11Acrylic(Handle);
+            if (!_acrylicEnabled) BackColor = Color.FromArgb(236, 241, 248);
         }
 
         public void UpdateStatus(int current, string text)
         {
-            _bar.Value = current;
-            int pct = (int)Math.Round(100.0 * _bar.Value / _bar.Maximum);
-            _lblPercent.Text = pct + "%";
-            _lblStatus.Text = text;
-            _lblPercent.Refresh();
-            _lblStatus.Refresh();
-            _bar.Refresh();
+            _current = Math.Max(0, Math.Min(_totalSlides, current));
+            _statusText = text ?? "";
+            Invalidate();
+            Update();
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (Bitmap canvas = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppPArgb))
+            using (Graphics g = Graphics.FromImage(canvas))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                if (_acrylicEnabled)
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.Clear(Color.FromArgb(34, 240, 246, 255));
+                    g.CompositingMode = CompositingMode.SourceOver;
+                }
+                else
+                {
+                    g.Clear(Color.FromArgb(236, 241, 248));
+                }
+
+                float pad = Sf(14);
+                RectangleF card = new RectangleF(pad, pad, ClientSize.Width - pad * 2f, ClientSize.Height - pad * 2f);
+                GlassStyle.DrawGlassCard(g, card, Sf(13), _acrylicEnabled, _dpiScale);
+
+                float x = card.X + Sf(18);
+                float w = card.Width - Sf(36);
+
+                using (SolidBrush bt = new SolidBrush(GlassStyle.TextPrimary))
+                    g.DrawString(_titleText, _fTitle, bt, x, card.Y + Sf(16));
+
+                int pct = (int)Math.Round(100.0 * _current / _totalSlides);
+                using (StringFormat sfR = new StringFormat { Alignment = StringAlignment.Far })
+                using (SolidBrush bp = new SolidBrush(GlassStyle.Accent))
+                    g.DrawString(pct + "%", _fPct, bp, new RectangleF(x, card.Y + Sf(16), w, Sf(24)), sfR);
+
+                RectangleF track = new RectangleF(x, card.Y + Sf(49), w, Sf(11));
+                float r = track.Height / 2f;
+                using (GraphicsPath tp = GlassStyle.RoundedRect(track, r))
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb(115, 200, 212, 228)))
+                    g.FillPath(tb, tp);
+
+                if (_current > 0)
+                {
+                    float fw = Math.Max(track.Height, track.Width * ((float)_current / _totalSlides));
+                    RectangleF fill = new RectangleF(track.X, track.Y, Math.Min(track.Width, fw), track.Height);
+                    using (GraphicsPath fp = GlassStyle.RoundedRect(fill, r))
+                    using (LinearGradientBrush fb = new LinearGradientBrush(fill, GlassStyle.AccentLight, GlassStyle.AccentDark, LinearGradientMode.Horizontal))
+                        g.FillPath(fb, fp);
+                }
+
+                using (SolidBrush bs = new SolidBrush(GlassStyle.TextSecondary))
+                    g.DrawString(_statusText, _fStatus, bs, x, card.Y + Sf(71));
+
+                GlassStyle.BlitArgbToDc(e.Graphics, canvas);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _fTitle.Dispose();
+                _fPct.Dispose();
+                _fStatus.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }
